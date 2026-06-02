@@ -13,6 +13,14 @@
               "highlightBG": "#ffff00",
               "patterns": [
                      {
+                            "pattern": "┤(.*)├",
+                            "type": "regex"
+                     },
+                     {
+                            "pattern": "^\\+-+\\[(.*)\\]--+\\+",
+                            "type": "regex"
+                     },
+                     {
                             "pattern": "┌──",
                             "type": "startOfLine"
                      },
@@ -21,16 +29,8 @@
                             "type": "startOfLine"
                      },
                      {
-                            "pattern": "┤(.*)├",
-                            "type": "regex"
-                     },
-                     {
                             "pattern": "+--",
                             "type": "startOfLine"
-                     },
-                     {
-                            "pattern": "^\\+-+\\[(.*)\\]--+\\+",
-                            "type": "regex"
                      }
               ],
               "script": ""

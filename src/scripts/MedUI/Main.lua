@@ -518,11 +518,18 @@ function MedUI.MedMap.mapBorder(roomName)
     copy()
     MedUI.MedMap.Console:appendBuffer()
 
+    if not MedUI.options.keepInlineMap then
+      deleteLine()
+    end
+
+    -- cecho must come after deleteLine: cecho-then-delete on the same selected
+    -- line takes the new echoed text out along with the border line.
     if roomName and not MedUI.options.keepInlineMap then
       cecho("\n<yellow>"..roomName)
     end
 
     MedUI.MedMap.inMap = false
+    return
   end
 
   if not MedUI.options.keepInlineMap then
