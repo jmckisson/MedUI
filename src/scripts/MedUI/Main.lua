@@ -693,6 +693,7 @@ function MedUI.InitUI()
     autoWrap = false,
     color = "black",
     scrollBar = false,
+    scrolling = false,
     fontSize = tonumber(MedUI.options.mapFontSize) or 9,
     width="100%", height="100%",
   }, MedUI.MedMap.AdjCont)
