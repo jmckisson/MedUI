@@ -1331,70 +1331,78 @@ function MedUI.eventHandler(event, ...)
       MedUI.setMudletOptions()
       closeMapWidget()
 
+    elseif event == "sysConnectionEvent" then
+      tempTimer(5, function()
+        sendGMCP("Client.GUI.Version", "{\"version\":\""..MedUI.version.."\"}")
+      end)
+
     elseif event == "sysUninstallPackage" and arg[1] == "MedUI" then
-        stopNamedEventHandler("MedUI", "MedUIResize")
-        stopNamedEventHandler("MedUI", "MedUILoad")
-        stopNamedEventHandler("MedUI", "MedUIInstall")
-        stopNamedEventHandler("MedUI", "MedUIUninstall")
-        stopNamedEventHandler("MedUI", "MedLoginHandler")
-        stopNamedEventHandler("MedUI", "MedClassThemeHandler")
-        stopNamedEventHandler("MedUI", "MedBuffsNBars")
-        stopNamedEventHandler("MedUI", "MedBuffsAdd")
-        stopNamedEventHandler("MedUI", "MedBuffsRemove")
-        stopNamedEventHandler("MedUI", "MedBuffsList")
-        if MedChat and MedChat.AdjCont then
-          MedChat.AdjCont:delete()
-          MedChat.AdjCont = nil
-          MedChat.EMCOConsole = nil
-        end
-        if MedUI.MedMap and MedUI.MedMap.AdjCont then
-          MedUI.MedMap.AdjCont:delete()
-          MedUI.MedMap.AdjCont = nil
-          MedUI.MedMap.Console = nil
-        end
-        if MedBuffsNBars.Bottom then
-          MedBuffsNBars.Bottom:delete()
-          MedBuffsNBars.Bottom = nil
-        end
-        if MPWindow then
-          -- The MultiPlay event chain (gmcp.Char.Vitals → MultiPlay.eventHandler →
-          -- raiseEvent("MultiPlayConsoleUpdate") → MPWindow.queueUpdate) keeps
-          -- firing on movement after uninstall; without stopping it here the
-          -- queued Update() lands on a nil console.
-          stopNamedEventHandler("MultiPlay", "WindowUpdate")
-          if MultiPlay and MultiPlay.eventHandlerIDs then
-            for _, id in ipairs(MultiPlay.eventHandlerIDs) do
-              killAnonymousEventHandler(id)
-            end
-            MultiPlay.eventHandlerIDs = {}
+      sendGMCP("Client.GUI.Version", "{\"version\":\"\"}")
+
+      stopNamedEventHandler("MedUI", "MedUIResize")
+      stopNamedEventHandler("MedUI", "MedUILoad")
+      stopNamedEventHandler("MedUI", "MedUIInstall")
+      stopNamedEventHandler("MedUI", "MedUIUninstall")
+      stopNamedEventHandler("MedUI", "MedLoginHandler")
+      stopNamedEventHandler("MedUI", "MedClassThemeHandler")
+      stopNamedEventHandler("MedUI", "MedSendExpand")
+      stopNamedEventHandler("MedUI", "MedBuffsNBars")
+      stopNamedEventHandler("MedUI", "MedBuffsAdd")
+      stopNamedEventHandler("MedUI", "MedBuffsRemove")
+      stopNamedEventHandler("MedUI", "MedBuffsList")
+      if MedChat and MedChat.AdjCont then
+        MedChat.AdjCont:delete()
+        MedChat.AdjCont = nil
+        MedChat.EMCOConsole = nil
+      end
+      if MedUI.MedMap and MedUI.MedMap.AdjCont then
+        MedUI.MedMap.AdjCont:delete()
+        MedUI.MedMap.AdjCont = nil
+        MedUI.MedMap.Console = nil
+      end
+      if MedBuffsNBars.Bottom then
+        MedBuffsNBars.Bottom:delete()
+        MedBuffsNBars.Bottom = nil
+      end
+      if MPWindow then
+        -- The MultiPlay event chain (gmcp.Char.Vitals → MultiPlay.eventHandler →
+        -- raiseEvent("MultiPlayConsoleUpdate") → MPWindow.queueUpdate) keeps
+        -- firing on movement after uninstall; without stopping it here the
+        -- queued Update() lands on a nil console.
+        stopNamedEventHandler("MultiPlay", "WindowUpdate")
+        if MultiPlay and MultiPlay.eventHandlerIDs then
+          for _, id in ipairs(MultiPlay.eventHandlerIDs) do
+            killAnonymousEventHandler(id)
           end
-          if MPWindow.pendingUpdateTimer then
-            killTimer(MPWindow.pendingUpdateTimer)
-            MPWindow.pendingUpdateTimer = nil
-          end
-          MPWindow.window:delete()
-          MPWindow.window = nil
-          MPWindow.console = nil
-          MPWindow.gaugeContainer = nil
-          MPWindow.gaugeFrames = {}
+          MultiPlay.eventHandlerIDs = {}
         end
-        MedBuffsNBars.Footer = nil
-        MedBuffsNBars.LeftColumn = nil
-        MedBuffsNBars.RightColumn = nil
-        MedBuffsNBars.HPBox = nil
-        MedBuffsNBars.ManaBox = nil
-        MedBuffsNBars.MVBox = nil
-        MedBuffsNBars.BRBox = nil
-        MedBuffsNBars.gauges = nil
-        if MedBuffsNBars.BuffBox then
-          MedBuffsNBars.BuffBox:delete()
-          MedBuffsNBars.BuffBox = nil
+        if MPWindow.pendingUpdateTimer then
+          killTimer(MPWindow.pendingUpdateTimer)
+          MPWindow.pendingUpdateTimer = nil
         end
-        for _, v in pairs(MedUI.buffIconTable) do
-          v.label = nil
-        end
-        setBorderRight(0)
-        setBorderBottom(0)
+        MPWindow.window:delete()
+        MPWindow.window = nil
+        MPWindow.console = nil
+        MPWindow.gaugeContainer = nil
+        MPWindow.gaugeFrames = {}
+      end
+      MedBuffsNBars.Footer = nil
+      MedBuffsNBars.LeftColumn = nil
+      MedBuffsNBars.RightColumn = nil
+      MedBuffsNBars.HPBox = nil
+      MedBuffsNBars.ManaBox = nil
+      MedBuffsNBars.MVBox = nil
+      MedBuffsNBars.BRBox = nil
+      MedBuffsNBars.gauges = nil
+      if MedBuffsNBars.BuffBox then
+        MedBuffsNBars.BuffBox:delete()
+        MedBuffsNBars.BuffBox = nil
+      end
+      for _, v in pairs(MedUI.buffIconTable) do
+        v.label = nil
+      end
+      setBorderRight(0)
+      setBorderBottom(0)
 
     end
 end
@@ -1478,6 +1486,72 @@ function MedUI.applyClassTheme()
   end
 end
 
+-- Resolve an @name token to its current value by evaluating it as a Lua
+-- expression. Works for plain variables (`myTarget`) and script-defined
+-- namespaces (`gmcp.Char.Vitals.hp`) alike. The token is restricted to
+-- word-chars and dots by the caller's pattern, so there's nothing to inject.
+-- Returns nil unless it evaluates to a scalar we can drop into a command;
+-- tables/functions are left untouched so we never paste a table address.
+local function resolveSendVar(name)
+  local chunk = loadstring("return " .. name)
+  if not chunk then return nil end
+  local ok, value = pcall(chunk)
+  if not ok then return nil end
+  local t = type(value)
+  if t == "string" or t == "number" or t == "boolean" then
+    return value
+  end
+  return nil
+end
+
+-- Guards against the send() below re-triggering this handler in a loop if an
+-- expanded value happens to contain its own '@'.
+MedUI._expandingSend = false
+
+-- sysDataSendRequest handler: expands any @variable token in an outgoing
+-- command into the value of the named Lua global, sends the expanded command,
+-- and denies the original input. e.g. with `target = "bigDragon"`, typing
+-- `kill @target` sends `kill bigDragon`. Dotted paths (`@MedUI.charName`) work
+-- too. Unknown names are left untouched and the original input is allowed
+-- through, so a stray '@' or an email address won't be swallowed.
+function MedUI.expandSendVariables(event, command)
+  if MedUI._expandingSend then return end
+  if type(command) ~= "string" or not command:find("@") then return end
+
+  local missing = {}
+  local expanded = command:gsub("@([%a_][%w_.]*)", function(name)
+    local value = resolveSendVar(name)
+    if value == nil then
+      missing[#missing + 1] = name
+      return "@" .. name -- leave unresolved tokens exactly as typed
+    end
+    return tostring(value)
+  end)
+
+  if #missing > 0 then
+    cecho(string.format(
+      "\n<red>MedUI: unknown send variable(s): <yellow>%s\n",
+      table.concat(missing, ", ")))
+  end
+
+  -- Nothing actually expanded (bare '@', or only unknown names) — let the
+  -- original input go to the game unchanged.
+  if expanded == command then return end
+
+  -- Order matters. denyCurrentSend() just flips a single host-wide "allow send"
+  -- flag that Mudlet checks (and resets) after this handler returns. So:
+  --   1. Set the re-entrancy guard BEFORE send() (per the sysDataSendRequest
+  --      docs) so the expanded command doesn't recurse back into here.
+  --   2. send() the expanded command FIRST, while sending is still permitted.
+  --   3. denyCurrentSend() LAST, so the deny lands on the original input only.
+  -- If we denied first, the nested send() below would consume/reset the flag
+  -- and the original would leak through to the game instead of the expansion.
+  MedUI._expandingSend = true
+  send(expanded)
+  MedUI._expandingSend = false
+  denyCurrentSend()
+end
+
 MedUI.charName = string.lower(getProfileName())
 
 local setupComplete = false
@@ -1493,6 +1567,8 @@ function MedUI.doConnectionSetup()
   MedUI.loadOptions()
   MedUI.reconfigure()
 
+  sendGMCP("Client.GUI.Version", "{\"version\":\""..MedUI.version.."\"}")
+
   loadMap(getMudletHomeDir().."/MedUI/MedieviaMap.dat")
   closeMapWidget()
 
@@ -1504,3 +1580,6 @@ registerNamedEventHandler("MedUI", "MedUIInstall", "sysInstallPackage", "MedUI.e
 registerNamedEventHandler("MedUI", "MedUIUninstall", "sysUninstallPackage", "MedUI.eventHandler")
 registerNamedEventHandler("MedUI", "MedLoginHandler", "gmcp.Char.Info", "MedUI.doConnectionSetup")
 registerNamedEventHandler("MedUI", "MedClassThemeHandler", "gmcp.Char.Info", "MedUI.applyClassTheme")
+registerNamedEventHandler("MedUI", "MedConnectHandler", "sysConnectionEvent", "MedUI.eventHandler")
+registerNamedEventHandler("MedUI", "MedSendExpand", "sysDataSendRequest", "MedUI.expandSendVariables")
+
