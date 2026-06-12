@@ -84,6 +84,7 @@ MedUI = MedUI or {
     keepInlineMap = false,
     enableTimestamps = true,
     mapFontSize = 9,
+    mapAutoFit = true,
     chatFontSize = 8,
     enableMultiPlay = false,
     mpGaugeMode = false,
@@ -459,7 +460,9 @@ MedUI.optionsList = {
   {key = "enableTimestamps", label = "Enable Chat Timestamps", type = "toggle",
     helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui timestamp<white>' to toggle"},
   {key = "mapFontSize",      label = "Map Font Size",          type = "value", min = 6, max = 24,
-    onChange = function() if MedUI.MedMap and MedUI.MedMap.Console then MedUI.MedMap.Console:setFontSize(tonumber(MedUI.options.mapFontSize) or 9) end end,
+    -- Only applied directly when auto-fit is off; with auto-fit on the size is
+    -- recomputed from the map dimensions on every map draw.
+    onChange = function() if MedUI.MedMap and MedUI.MedMap.Console and not MedUI.options.mapAutoFit then MedUI.MedMap.Console:setFontSize(tonumber(MedUI.options.mapFontSize) or 9) end end,
     helpKey = "<white>'<yellow>medui %d <size><white>' or '<yellow>medui mapFontSize <size><white>' to adjust"},
   {key = "chatFontSize",     label = "Chat Font Size",         type = "value", min = 6, max = 24,
     onChange = function() if MedChat and MedChat.EMCOConsole then MedChat.EMCOConsole:setFontSize(tonumber(MedUI.options.chatFontSize) or 8) end end,
@@ -478,6 +481,16 @@ MedUI.optionsList = {
   {key = "mpSortByPercent",  label = "Sort HP/Mana by %",      type = "toggle",
     onChange = function() if MPWindow and MPWindow.Update then MPWindow.Update() end end,
     helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui sortpct<white>' to toggle (off = sort by raw value)"},
+  {key = "mapAutoFit",       label = "Auto-Fit Map Font",      type = "toggle",
+    onChange = function()
+      if not (MedUI.MedMap and MedUI.MedMap.Console) then return end
+      if MedUI.options.mapAutoFit then
+        MedUI.MedMap.fitMapFont()
+      else
+        MedUI.MedMap.Console:setFontSize(tonumber(MedUI.options.mapFontSize) or 9)
+      end
+    end,
+    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui mapautofit<white>' to toggle"},
 }
 
 MedUI.buffIconTable = {
@@ -508,6 +521,63 @@ MedUI.buffIconTable = {
   }
 
 
+-- Auto-fit: pick the largest font size at which the whole captured map
+-- (mapCols x mapRows characters) fits inside the map console. Cell sizes come
+-- from calcFontSize(<window name>), the same 'W'-advance metric Mudlet itself
+-- uses for layout, which only reflects a size after it has been applied to the
+-- console — so each size is probed once and cached for the session.
+MedUI.MedMap.cellCache = MedUI.MedMap.cellCache or {}
+
+local MAP_FONT_MIN, MAP_FONT_MAX = 4, 40
+
+-- Width of a map line in display columns. The map frame uses box-drawing
+-- characters (│ ─ ┌ ┤ ...) which are 3 bytes each in UTF-8, so the byte
+-- length (#) overstates the width about 3x; count characters instead, and
+-- ignore trailing padding since it renders as nothing.
+local function visibleLen(line)
+  line = ansi2string(line or ""):gsub("%s+$", "")
+  return (utf8 and utf8.len(line)) or #line
+end
+
+local function mapCellSize(size)
+  local cached = MedUI.MedMap.cellCache[size]
+  if cached then return cached[1], cached[2] end
+  MedUI.MedMap.Console:setFontSize(size)
+  local w, h = calcFontSize(MedUI.MedMap.Console.name)
+  if not w then
+    w, h = calcFontSize(size, "Medievia Mudlet Sans Mono")
+  end
+  MedUI.MedMap.cellCache[size] = {w, h}
+  return w, h
+end
+
+function MedUI.MedMap.fitMapFont()
+  local map = MedUI.MedMap
+  if not MedUI.options.mapAutoFit or not map.Console then return end
+  local cols, rows = map.mapCols or 0, map.mapRows or 0
+  if cols < 1 or rows < 1 then return end
+
+  local maxW, maxH = map.Console:get_width(), map.Console:get_height()
+  if maxW <= 0 or maxH <= 0 then return end
+
+  -- Cell sizes grow monotonically with font size, so walk up until the map
+  -- no longer fits. If it doesn't fit even at the minimum, take the minimum.
+  local best = MAP_FONT_MIN
+  for size = MAP_FONT_MIN, MAP_FONT_MAX do
+    local cw, ch = mapCellSize(size)
+    if cols * cw > maxW or rows * ch > maxH then break end
+    best = size
+  end
+  map.Console:setFontSize(best)
+end
+
+-- Re-fit the last captured map when the user resizes the map container.
+function MedUI.MedMap.onContainerResize(_, containerName)
+  if containerName == "Medievia Map" then
+    MedUI.MedMap.fitMapFont()
+  end
+end
+
 -- Map border lines (top and bottom of the frame) look identical in ASCII, so
 -- we can't tell them apart by pattern alone. Flat triggers + an inMap flag
 -- replace the old chain trigger that wasn't reliably opening for ASCII parents.
@@ -516,21 +586,23 @@ function MedUI.MedMap.mapBorder(roomName)
     MedUI.MedMap.inMap = true
     MedUI.MedMap.Console:clear()
     selectCurrentLine()
-    local length = #ansi2string(getCurrentLine())
 
-    if length < 80 then
-      MedUI.MedMap.Console:setFontSize((tonumber(MedUI.options.mapFontSize) + 9) or 18)
-    elseif length < 200 then
-      MedUI.MedMap.Console:setFontSize((tonumber(MedUI.options.mapFontSize) + 3) or 12)
-    else
-      MedUI.MedMap.Console:setFontSize(tonumber(MedUI.options.mapFontSize) or 9)
-    end
+    MedUI.MedMap.mapRows = 1
+    MedUI.MedMap.mapCols = visibleLen(getCurrentLine())
+
     copy()
     MedUI.MedMap.Console:appendBuffer()
   else
     selectCurrentLine()
+    MedUI.MedMap.mapRows = (MedUI.MedMap.mapRows or 0) + 1
+    MedUI.MedMap.mapCols = math.max(MedUI.MedMap.mapCols or 0, visibleLen(getCurrentLine()))
     copy()
     MedUI.MedMap.Console:appendBuffer()
+
+    -- The full map is in the console now and its exact dimensions are known;
+    -- size the font once. The repaint happens after this batch of lines is
+    -- processed, so the map appears already fitted.
+    MedUI.MedMap.fitMapFont()
 
     if not MedUI.options.keepInlineMap then
       deleteLine()
@@ -554,6 +626,8 @@ end
 function MedUI.MedMap.mapMid()
   if not MedUI.MedMap.inMap then return end
   selectCurrentLine()
+  MedUI.MedMap.mapRows = (MedUI.MedMap.mapRows or 0) + 1
+  MedUI.MedMap.mapCols = math.max(MedUI.MedMap.mapCols or 0, visibleLen(getCurrentLine()))
   copy()
   MedUI.MedMap.Console:appendBuffer()
   if not MedUI.options.keepInlineMap then
@@ -1166,7 +1240,8 @@ function MedUI.help()
       {"medui gauges",              "Toggle HP/MP/MV/BR gauges"},
       {"medui inlinemap",           "Toggle keeping inline maps in the main window"},
       {"medui timestamp",           "Toggle chat timestamps"},
-      {"medui mapFontSize <n>",     "Set map font size"},
+      {"medui mapFontSize <n>",     "Set map font size (used when auto-fit is off)"},
+      {"medui mapautofit",          "Toggle auto-fitting the map font to the map window"},
       {"medui chatFontSize <n>",    "Set chat font size"},
       {"medui mp",                  "Toggle the MultiPlay module"},
       {"medui mpgauges",            "Toggle MultiPlay gauge display mode"},
@@ -1307,6 +1382,7 @@ function MedUI.loadOptions()
   if MedUI.options.uiHidden == nil then MedUI.options.uiHidden = false end
   if MedUI.options.mpSortDir == nil then MedUI.options.mpSortDir = "asc" end
   if MedUI.options.mpSortByPercent == nil then MedUI.options.mpSortByPercent = false end
+  if MedUI.options.mapAutoFit == nil then MedUI.options.mapAutoFit = true end
   MedUI.options.mpHiddenColumns = MedUI.options.mpHiddenColumns or {}
 
   -- Share the persisted groups table with MultiPlay so any mutation lands in
@@ -1349,6 +1425,12 @@ function MedUI.eventHandler(event, ...)
           end
         end
 
+        -- The map container is sized in percentages, so a main window resize
+        -- changes its pixel size — re-fit the last captured map.
+        if windowName == "main" and MedUI.MedMap and MedUI.MedMap.fitMapFont then
+          MedUI.MedMap.fitMapFont()
+        end
+
     elseif event == "sysLoadEvent" then
       MedUI.doConnectionSetup()
       closeMapWidget()
@@ -1377,6 +1459,7 @@ function MedUI.eventHandler(event, ...)
       stopNamedEventHandler("MedUI", "MedMuxReady")
 
       stopNamedEventHandler("MedUI", "MedUIResize")
+      stopNamedEventHandler("MedUI", "MedMapRefit")
       stopNamedEventHandler("MedUI", "MedUILoad")
       stopNamedEventHandler("MedUI", "MedUIInstall")
       stopNamedEventHandler("MedUI", "MedUIUninstall")
@@ -1462,6 +1545,7 @@ MedUI.configAliases = {
   tempAlias("^medui mpgauges$", [[MedUI.config("7")]]),
   tempAlias("^medui autotheme$", [[MedUI.config("8")]]),
   tempAlias("^medui sortPct$", [[MedUI.config("9")]]),
+  tempAlias("^medui mapautofit$", [[MedUI.config("10")]]),
   tempAlias("^medui hide$", [[MedUI.hideUI()]]),
   tempAlias("^medui show$", [[MedUI.showUI()]]),
   tempAlias("^medui showall$", [[MedUI.showAll()]]),
@@ -1617,6 +1701,7 @@ function MedUI.doConnectionSetup()
 end
 
 registerNamedEventHandler("MedUI", "MedUIResize", "sysWindowResizeEvent", "MedUI.eventHandler")
+registerNamedEventHandler("MedUI", "MedMapRefit", "AdjustableContainerRepositionFinish", "MedUI.MedMap.onContainerResize")
 registerNamedEventHandler("MedUI", "MedUILoad", "sysLoadEvent", "MedUI.eventHandler")
 registerNamedEventHandler("MedUI", "MedUIInstall", "sysInstallPackage", "MedUI.eventHandler")
 registerNamedEventHandler("MedUI", "MedUIUninstall", "sysUninstallPackage", "MedUI.eventHandler")
