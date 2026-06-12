@@ -281,6 +281,13 @@ end
 -- change, etc.) is a no-op instead of re-stringing CSS and re-calling Qt.
 MedUI._lastAppliedAccent = nil
 
+-- True when the named MedUI surface (map/chat/gauges/multiplay) is currently
+-- embedded in a Muxlet pane by the MuxletBridge script. Border and show/hide
+-- management for the floating layout must be skipped while embedded.
+function MedUI.muxHosted(key)
+  return MedUI.Mux ~= nil and MedUI.Mux.hosted ~= nil and MedUI.Mux.hosted[key] ~= nil
+end
+
 -- Hides or restores every MedUI surface (map, chat, gauges, buffs, MultiPlay
 -- window) plus the bottom/right Mudlet borders. Honors the per-feature option
 -- flags when restoring so we don't re-show a panel the user has explicitly
@@ -340,7 +347,8 @@ function MedUI.applyUIVisibility()
       local w, _ = getMainWindowSize()
       setBorderRight(w/3.3)
     end
-    if MedUI.options.enableGauges and MedBuffsNBars.Bottom and MedBuffsNBars.BuffBox then
+    if MedUI.options.enableGauges and MedBuffsNBars.Bottom and MedBuffsNBars.BuffBox
+       and not MedUI.muxHosted("gauges") then
       local totalHeight = math.ceil(tonumber(MedBuffsNBars.BuffBox:get_height()) + tonumber(MedBuffsNBars.Bottom:get_height()))
       setBorderBottom(totalHeight)
     end
@@ -400,9 +408,15 @@ end
 -- autoSave) and wants it back. Gauges are not touched — toggle those via
 -- `medui gauges`.
 function MedUI.showAll()
-  MedUI.forceShowAdjContainer(MedUI.MedMap and MedUI.MedMap.AdjCont)
-  MedUI.forceShowAdjContainer(MedChat and MedChat.AdjCont)
-  if MedUI.options.enableMultiPlay then
+  -- Skip surfaces currently embedded in a Muxlet pane — their AdjConts are
+  -- intentionally empty and hidden; re-showing them would display bare frames.
+  if not MedUI.muxHosted("map") then
+    MedUI.forceShowAdjContainer(MedUI.MedMap and MedUI.MedMap.AdjCont)
+  end
+  if not MedUI.muxHosted("chat") then
+    MedUI.forceShowAdjContainer(MedChat and MedChat.AdjCont)
+  end
+  if MedUI.options.enableMultiPlay and not MedUI.muxHosted("multiplay") then
     MedUI.forceShowAdjContainer(MPWindow and MPWindow.window)
   end
 
@@ -796,7 +810,7 @@ function MedUI.buildAffects()
     if v.active then
       --echo("\nTEST"..v.icon.."\n")
       v.label:move(MedBuffsNBars.dynamic_x_int, 5)
-      showWindow(v.labelName)
+      v.label:show()
       counter = counter + 1
     end
   end
@@ -806,8 +820,15 @@ end
 --Used to hide all of the buffs before an update
 function MedUI.clearAffects()
 
+  -- Geyser :hide() rather than raw hideWindow() so the hidden flag is set —
+  -- otherwise any show()/reposition cascade on an ancestor container (e.g.
+  -- a Muxlet pane hosting the BuffBox) re-shows every icon.
   for k, v in pairs(MedUI.buffIconTable) do
-    hideWindow(v.labelName)
+    if v.label then
+      v.label:hide()
+    else
+      hideWindow(v.labelName)
+    end
   end
 end
 
@@ -873,6 +894,10 @@ function MedUI.enableGauges()
   tempTimer(.1, function()
     MedBuffsNBars.Bottom:show()
 
+    -- While the gauges live in a Muxlet pane there is no bottom border to
+    -- size, and oldBorderBottom must not be clobbered with the pane height.
+    if MedUI.muxHosted("gauges") then return end
+
     local totalHeight = math.ceil(tonumber(MedBuffsNBars.BuffBox:get_height()) + tonumber(MedBuffsNBars.Bottom:get_height()))
     -- Only capture the pre-gauge border when re-enabling after an explicit disable.
     -- On first load the initial value is captured at table construction (line 81).
@@ -887,7 +912,9 @@ function MedUI.enableGauges()
 end
 
 function MedUI.disableGauges()
-  setBorderBottom(MedUI.oldBorderBottom)
+  if not MedUI.muxHosted("gauges") then
+    setBorderBottom(MedUI.oldBorderBottom)
+  end
   if MedBuffsNBars.Bottom then
     MedBuffsNBars.Bottom:hide()
   end
@@ -1030,7 +1057,7 @@ function MedUI.config(arg)
   -- `medui hide` / `medui show` / `medui showall` have dedicated aliases;
   -- suppress the catch-all options dump so the only output is the action's
   -- own confirmation.
-  if arg == "hide" or arg == "show" or arg == "showall" then return end
+  if arg == "hide" or arg == "show" or arg == "showall" or arg == "mux" then return end
 
   -- `medui help` is handled by its dedicated alias.
   if arg == "help" then return end
@@ -1144,6 +1171,7 @@ function MedUI.help()
       {"medui mp",                  "Toggle the MultiPlay module"},
       {"medui mpgauges",            "Toggle MultiPlay gauge display mode"},
       {"medui autotheme",           "Toggle auto-detecting theme from class"},
+      {"medui mux",                 "Show Muxlet integration status (embed windows in panes)"},
     }},
     {"General", {
       {"/<N> <cmd>",                "Repeat <cmd> N times ('#' is replaced with the index)"},
@@ -1339,6 +1367,15 @@ function MedUI.eventHandler(event, ...)
     elseif event == "sysUninstallPackage" and arg[1] == "MedUI" then
       sendGMCP("Client.GUI.Version", "{\"version\":\"\"}")
 
+      -- Pull any Muxlet-embedded consoles back into their home containers
+      -- before those containers are deleted below; otherwise the widgets
+      -- would survive in Muxlet panes with their backing scripts gone.
+      if MedUI.Mux and MedUI.Mux.restoreAll then MedUI.Mux.restoreAll() end
+      stopNamedEventHandler("MedUI", "MedMuxLoad")
+      stopNamedEventHandler("MedUI", "MedMuxInstall")
+      stopNamedEventHandler("MedUI", "MedMuxUninstall")
+      stopNamedEventHandler("MedUI", "MedMuxReady")
+
       stopNamedEventHandler("MedUI", "MedUIResize")
       stopNamedEventHandler("MedUI", "MedUILoad")
       stopNamedEventHandler("MedUI", "MedUIInstall")
@@ -1429,6 +1466,7 @@ MedUI.configAliases = {
   tempAlias("^medui show$", [[MedUI.showUI()]]),
   tempAlias("^medui showall$", [[MedUI.showAll()]]),
   tempAlias("^medui help$", [[MedUI.help()]]),
+  tempAlias("^medui mux$", [[if MedUI.Mux then MedUI.Mux.status() end]]),
   tempAlias("^medui theme (\\S+)$", [[MedUI.setTheme(matches[2])]])
 }
 
@@ -1571,6 +1609,10 @@ function MedUI.doConnectionSetup()
 
   loadMap(getMudletHomeDir().."/MedUI/MedieviaMap.dat")
   closeMapWidget()
+
+  -- Let optional integrations know the UI objects now exist (MuxletBridge
+  -- completes any pane-content applies that arrived before initialization).
+  raiseEvent("MedUIReady")
 
 end
 

@@ -18,5 +18,10 @@
               "name": "OptionsDialog",
               "isActive": "yes",
               "isFolder": "no"
+       },
+       {
+              "name": "MuxletBridge",
+              "isActive": "yes",
+              "isFolder": "no"
        }
 ]
