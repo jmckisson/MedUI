@@ -460,8 +460,11 @@ function MultiPlay.enableModule()
     -- Toggling MultiPlay back on should always re-open the stats window,
     -- even if the user previously X-closed it (which sets the persistent
     -- hidden flag). forceShowAdjContainer clears both flags and persists
-    -- the cleared state.
-    if MedUI and MedUI.forceShowAdjContainer then
+    -- the cleared state. Skip while the content lives in a Muxlet pane —
+    -- the home container is intentionally empty and hidden.
+    if MedUI and MedUI.muxHosted and MedUI.muxHosted("multiplay") then
+        -- embedded; leave the floating frame hidden
+    elseif MedUI and MedUI.forceShowAdjContainer then
         MedUI.forceShowAdjContainer(MPWindow and MPWindow.window)
     elseif MPWindow and MPWindow.window then
         MPWindow.window:show(true)

@@ -448,6 +448,7 @@ function MedUI.applyThemeToAllAdjContainers(force)
   if MedUI.MedMap and MedUI.MedMap.AdjCont then MedUI.applyThemeToAdjContainer(MedUI.MedMap.AdjCont) end
   if MedChat and MedChat.AdjCont then MedUI.applyThemeToAdjContainer(MedChat.AdjCont) end
   if MPWindow and MPWindow.window then MedUI.applyThemeToAdjContainer(MPWindow.window) end
+  if MedUI.Mux and MedUI.Mux.syncTheme then MedUI.Mux.syncTheme() end
 end
 
 -- Canonical options definition. Read by both MedUI.config() (text mode)

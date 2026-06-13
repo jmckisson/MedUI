@@ -121,7 +121,7 @@ local contentKeys = {"map", "chat", "gauges", "multiplay"}
 local contentDefs = {
   map = {
     contentId = "medui_map",
-    name = "Medievia Map",
+    name = "Map",
     description = "The Medievia ASCII map console",
     ready = function()
       return (MedUI.MedMap and MedUI.MedMap.AdjCont and MedUI.MedMap.Console) and true or false
@@ -132,7 +132,7 @@ local contentDefs = {
 
   chat = {
     contentId = "medui_chat",
-    name = "Medievia Chat",
+    name = "Chat",
     description = "The Medievia tabbed chat window",
     ready = function()
       return (MedChat and MedChat.AdjCont and MedChat.EMCOConsole) and true or false
@@ -143,7 +143,7 @@ local contentDefs = {
 
   gauges = {
     contentId = "medui_gauges",
-    name = "Medievia Gauges & Buffs",
+    name = "Gauges & Buffs",
     description = "HP/Mana/MV/BR gauges and active buff icons",
     ready = function()
       return (MedBuffsNBars and MedBuffsNBars.Bottom and MedBuffsNBars.BuffBox) and true or false
@@ -179,7 +179,7 @@ local contentDefs = {
 
   multiplay = {
     contentId = "medui_multiplay",
-    name = "Medievia MultiPlay",
+    name = "MultiPlay",
     description = "MultiPlay party stats (text or gauge mode)",
     ready = function()
       return (MPWindow and MPWindow.window and MPWindow.console) and true or false
@@ -243,6 +243,12 @@ local function applyContent(key, target)
   MedUI.Mux.hosted[key] = target
   if target.contentBg then target.contentBg:hide() end
   namePane(target, def.name)
+  -- Re-style the hosting pane with the current Muxlet theme: Mux.applyTheme's
+  -- pane loop is unprotected, so a pane that missed a theme pass stays stale
+  -- until something re-themes it. Tab proxies have no applyTheme; skip them.
+  if type(target.applyTheme) == "function" then
+    pcall(target.applyTheme, target)
+  end
 end
 
 local function removeContent(key, target)
@@ -265,6 +271,152 @@ local function removeContent(key, target)
   def.restore()
 end
 
+-- ── Muxlet theme ──────────────────────────────────────────────────────────────
+-- A "medui" Muxlet theme derived from the active MedUI class accent: Muxlet's
+-- dark theme with the chrome (pane borders, titlebars, focus ring, menus,
+-- tabs, drag ghosts) recolored to match MedUI's containers. Registered
+-- alongside the content types and re-synced when the MedUI theme changes;
+-- switch to it with `mux theme medui` (Muxlet persists the choice).
+
+local function rgba(hex, alpha)
+  hex = (hex or ""):gsub("#", "")
+  local r = tonumber(hex:sub(1, 2), 16) or 139
+  local g = tonumber(hex:sub(3, 4), 16) or 26
+  local b = tonumber(hex:sub(5, 6), 16) or 26
+  return string.format("rgba(%d, %d, %d, %s)", r, g, b, tostring(alpha))
+end
+
+local function buildMuxTheme(t)
+  return Mux._merge(Mux._themes["dark"], {
+    paneOuterCss = string.format([[
+        background-color: rgba(10, 10, 16, 248);
+        border: 2px solid %s;
+        border-radius: 3px;
+    ]], rgba(t.accent, 0.60)),
+
+    -- Pure black like MedUI's consoles and containers, so embedded content
+    -- blends into the pane instead of sitting on dark gray.
+    contentCss = [[
+        background-color: rgba(0, 0, 0, 255);
+        border: none;
+    ]],
+
+    -- Same gradient MedUI.themedAdjLabelStyle puts on the AdjCont title bars.
+    titlebarCss = string.format([[
+        background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+            stop:0 %s, stop:1 %s);
+        border-bottom: 1px solid %s;
+        color: rgba(232, 228, 228, 0.95);
+        font-size: 11px;
+        font-weight: bold;
+    ]], t.accentMid, t.accentDark, t.accent),
+    titlebarTextColor = "rgba(232, 228, 228, 0.95)",
+
+    focusedFrameCss = string.format([[
+        background-color: rgba(10, 10, 16, 248);
+        border: 2px solid %s;
+        border-radius: 3px;
+    ]], rgba(t.hoverBorder, 0.90)),
+
+    revealStripHoverCss = string.format([[
+        background-color: %s;
+        border: none;
+        border-bottom: 1px solid %s;
+    ]], rgba(t.accent, 0.25), rgba(t.hoverBorder, 0.50)),
+
+    handleHoverCss = string.format([[
+        background-color: %s;
+        border: none;
+    ]], rgba(t.hoverBorder, 0.65)),
+    cornerHandleHoverCss = string.format([[
+        background-color: %s;
+        border: none;
+        border-radius: 2px;
+    ]], rgba(t.hoverBorder, 0.45)),
+
+    contextMenuCss = string.format([[
+        background-color: rgba(18, 18, 28, 252);
+        border: 1px solid %s;
+        border-radius: 4px;
+        color: rgba(215, 215, 230, 0.95);
+        font-size: 11px;
+    ]], rgba(t.hoverBorder, 0.55)),
+    contextMenuItemHoverCss = string.format(
+      "color:rgba(255,255,255,1.0);background-color:%s;border:none;font-size:11px;",
+      rgba(t.accent, 0.35)),
+
+    ghostSlotCss = string.format([[
+        background-color: rgba(20, 16, 18, 180);
+        border: 2px dashed %s;
+        border-radius: 3px;
+    ]], rgba(t.accent, 0.50)),
+    ghostSlotHoverCss = string.format([[
+        background-color: rgba(28, 20, 22, 200);
+        border: 2px dashed %s;
+        border-radius: 3px;
+    ]], rgba(t.hoverBorder, 0.65)),
+    ghostSlotDropHighlightCss = string.format([[
+        background-color: %s;
+        border: 2px solid %s;
+        border-radius: 3px;
+    ]], rgba(t.accentDark, 0.85), rgba(t.hoverBorder, 0.85)),
+    insertionGhostCss = string.format([[
+        background-color: %s;
+        border: 2px solid %s;
+        border-radius: 2px;
+    ]], rgba(t.accent, 0.25), rgba(t.hoverBorder, 0.75)),
+
+    hintOverlayCss = string.format([[
+        background-color: rgba(15, 15, 24, 235);
+        border: 1px solid %s;
+        border-radius: 5px;
+        color: rgba(210, 220, 235, 0.95);
+        font-size: 11px;
+        font-family: "Consolas", "Monaco", monospace;
+        padding: 8px;
+    ]], rgba(t.hoverBorder, 0.55)),
+    hintKeyColor = rgba(t.hoverBorder, 1.0),
+
+    tabDropTargetBarCss = string.format([[
+        background-color: %s;
+        border-bottom: 2px solid %s;
+    ]], rgba(t.accentDark, 0.90), rgba(t.hoverBorder, 0.55)),
+    tabActiveCss = string.format([[
+        QLabel {
+            background-color: %s;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-top: 2px solid %s;
+            border-bottom: none;
+            color: rgba(238, 232, 232, 1.0);
+            font-size: 11px;
+            font-weight: bold;
+            padding: 0 4px;
+        }
+    ]], rgba(t.accentDark, 1.0), rgba(t.hoverBorder, 0.75)),
+  })
+end
+
+-- Register/refresh the "medui" theme. Re-applies it when it is already the
+-- active Muxlet theme and the accent changed, or when Muxlet's persisted
+-- theme choice is "medui" but it couldn't be applied at startup because
+-- MedUI hadn't registered it yet.
+function MedUI.Mux.syncTheme()
+  if not (Mux and Mux.registerTheme and Mux.applyTheme and Mux._merge
+          and Mux._themes and Mux._themes["dark"] and MedUI.getTheme) then
+    return false
+  end
+  local t = MedUI.getTheme()
+  local accentChanged = MedUI.Mux._themeAccent ~= t.accent
+  Mux.registerTheme("medui", buildMuxTheme(t))
+  MedUI.Mux._themeAccent = t.accent
+  local saved = Mux.settings and Mux.settings.get and Mux.settings.get("mux", "theme")
+  if (Mux._activeThemeName == "medui" and accentChanged)
+     or (Mux._activeThemeName ~= "medui" and saved == "medui") then
+    Mux.applyTheme("medui")
+  end
+  return true
+end
+
 -- Register (or re-register, e.g. after a script save) all MedUI content
 -- types with Muxlet. Safe to call when Muxlet is absent.
 function MedUI.Mux.register()
@@ -278,6 +430,7 @@ function MedUI.Mux.register()
       remove = function(target) removeContent(key, target) end,
     })
   end
+  MedUI.Mux.syncTheme()
   return true
 end
 
@@ -301,6 +454,15 @@ function MedUI.Mux.completePending()
     local target = MedUI.Mux.pending[key]
     if target then applyContent(key, target) end
   end
+  -- Connection setup re-shows the floating home containers (e.g. MultiPlay's
+  -- enableModule force-shows its AdjCont). Re-detach any whose content is
+  -- already embedded so the empty frames don't linger on screen.
+  for _, key in ipairs(contentKeys) do
+    if MedUI.Mux.hosted[key] then
+      local def = contentDefs[key]
+      if def.ready() then def.afterDetach() end
+    end
+  end
 end
 
 -- `medui mux` — report integration state and where each surface lives.
@@ -316,6 +478,10 @@ function MedUI.Mux.status()
     local where = t and ("embedded in pane '" .. tostring(t.name or t.id) .. "'") or "floating (not embedded)"
     cecho(string.format("<DeepSkyBlue>  <yellow>%-24s<DeepSkyBlue> %s\n", def.name, where))
   end
+  local themeNote = (Mux._activeThemeName == "medui")
+    and "active"
+    or "available — switch with '<yellow>mux theme medui<DeepSkyBlue>'"
+  cecho("<DeepSkyBlue>  Muxlet theme '<yellow>medui<DeepSkyBlue>' (MedUI accent colors): " .. themeNote .. "\n")
 end
 
 registerNamedEventHandler("MedUI", "MedMuxLoad", "sysLoadEvent",
