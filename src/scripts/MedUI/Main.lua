@@ -1692,6 +1692,10 @@ function MedUI.doConnectionSetup()
 
   sendGMCP("Client.GUI.Version", "{\"version\":\""..MedUI.version.."\"}")
 
+  -- Not specifically needed, Med will send Char.Afflictions to all clients
+  -- with GMCP enabled regardless of the module being enabled
+  enableModule("MedUI", "Char.Afflictions")
+
   loadMap(getMudletHomeDir().."/MedUI/MedieviaMap.dat")
   closeMapWidget()
 
