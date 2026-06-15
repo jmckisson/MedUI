@@ -839,6 +839,11 @@ function MPWindow.UpdateGauges()
     end
 
     MPWindow.cleanupGaugeFrames(#rows)
+
+    -- Rows are created after the header and therefore stack above it; if HBox
+    -- relayout nudges a row's cells over the header band the header gets hidden.
+    -- Re-raise it so it always wins the z-order.
+    if MPWindow.headerRow then MPWindow.headerRow:raise() end
 end
 
 
