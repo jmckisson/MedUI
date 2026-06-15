@@ -377,8 +377,31 @@ function MPWindow.setupGroupMenu(label, playerName)
 end
 
 
---- Set up the scrollable gauge container (created once)
+-- True if a Geyser window is still the live, registered child for its name in
+-- its parent container. Profile teardown/re-parenting (resetProfile, reconnect,
+-- package re-init) can destroy the native widget and Geyser:remove it from its
+-- container while our cached Lua ref lives on; such a stale object reports a
+-- mismatch here and must be rebuilt rather than reused.
+local function isAttached(win)
+    local parent = win and win.container
+    return parent ~= nil and parent.windowList[win.name] == win
+end
+
+
+--- Set up the scrollable gauge container (created once, rebuilt if torn down)
 function MPWindow.setupGaugeContainer()
+    -- A detached container leaves the whole gauge view blank. Drop it along with
+    -- its children (header + player rows) so they all rebuild into the fresh one.
+    if MPWindow.gaugeContainer and not isAttached(MPWindow.gaugeContainer) then
+        MPWindow.gaugeContainer = nil
+        MPWindow.headerRow = nil
+        MPWindow.headerCells = {}
+        for i = 1, MPWindow.gaugeFrameCount or 0 do
+            MPWindow.gaugeFrames[i] = nil
+        end
+        MPWindow.gaugeFrameCount = 0
+    end
+
     if MPWindow.gaugeContainer then return end
 
     MPWindow.gaugeContainer = Geyser.Container:new({
@@ -417,6 +440,15 @@ end
 --- columns are skipped entirely — visibility is controlled from the MedUI
 --- Options dialog, not from the header.
 function MPWindow.setupGaugeHeader()
+    -- The header is built once and the ref cached. If it was detached by a
+    -- profile teardown (see isAttached) the cached object no longer renders, so
+    -- drop the stale refs and rebuild from scratch — the player rows already
+    -- self-heal this way via cleanupGaugeFrames/buildPlayerFrame.
+    if MPWindow.headerRow and not isAttached(MPWindow.headerRow) then
+        MPWindow.headerRow = nil
+        MPWindow.headerCells = {}
+    end
+
     if MPWindow.headerRow then
         MPWindow.updateGaugeHeader()
         return
@@ -839,11 +871,6 @@ function MPWindow.UpdateGauges()
     end
 
     MPWindow.cleanupGaugeFrames(#rows)
-
-    -- Rows are created after the header and therefore stack above it; if HBox
-    -- relayout nudges a row's cells over the header band the header gets hidden.
-    -- Re-raise it so it always wins the z-order.
-    if MPWindow.headerRow then MPWindow.headerRow:raise() end
 end
 
 
