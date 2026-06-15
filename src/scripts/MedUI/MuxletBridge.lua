@@ -19,6 +19,7 @@ MedUI = MedUI or {}
 MedUI.Mux = MedUI.Mux or {}
 MedUI.Mux.hosted = MedUI.Mux.hosted or {}   -- key -> Muxlet target currently hosting that surface
 MedUI.Mux.pending = MedUI.Mux.pending or {} -- key -> target waiting on MedUI initialization
+MedUI.Mux.external = MedUI.Mux.external or {} -- key -> owning package name (surfaces registered by other packages)
 
 -- Re-establish the right border after a surface returns home. Mirrors the
 -- check MedUI.showAll uses: only when both map and chat are visible floats.
@@ -197,8 +198,8 @@ local contentDefs = {
 }
 
 -- Fill in the default AdjCont-backed behavior for defs without custom hooks.
-for _, key in ipairs(contentKeys) do
-  local def = contentDefs[key]
+-- Shared by the built-ins below and by externally registered surfaces.
+local function applyDefDefaults(def)
   def.layout = def.layout or function() fillTarget(def.widgets()) end
   def.afterDetach = def.afterDetach or function() detachAdjCont(def.home()) end
   def.restore = def.restore or function()
@@ -206,6 +207,8 @@ for _, key in ipairs(contentKeys) do
     updateRightBorder()
   end
 end
+
+for _, key in ipairs(contentKeys) do applyDefDefaults(contentDefs[key]) end
 
 local function applyContent(key, target)
   local def = contentDefs[key]
@@ -217,6 +220,11 @@ local function applyContent(key, target)
     if old.contentBg then old.contentBg:show() end
     unnamePane(old)
   end
+
+  -- Build-on-demand surfaces (registered before their widgets exist, e.g. a
+  -- ProfileWindow mirror created only when first embedded) construct their
+  -- widgets here, just before the readiness check, so ready()/widgets() resolve.
+  if def.ensure then def.ensure() end
 
   if not def.ready() then
     MedUI.Mux.pending[key] = target
@@ -417,20 +425,99 @@ function MedUI.Mux.syncTheme()
   return true
 end
 
+-- Register a single content key with Muxlet. Caller must ensure Muxlet is
+-- present (Mux.registerContent exists).
+local function registerOne(key)
+  local def = contentDefs[key]
+  Mux.registerContent(def.contentId, {
+    name = def.name,
+    description = def.description,
+    apply = function(target) applyContent(key, target) end,
+    remove = function(target) removeContent(key, target) end,
+  })
+end
+
 -- Register (or re-register, e.g. after a script save) all MedUI content
 -- types with Muxlet. Safe to call when Muxlet is absent.
 function MedUI.Mux.register()
   if not (Mux and Mux.registerContent) then return false end
-  for _, key in ipairs(contentKeys) do
-    local def = contentDefs[key]
-    Mux.registerContent(def.contentId, {
-      name = def.name,
-      description = def.description,
-      apply = function(target) applyContent(key, target) end,
-      remove = function(target) removeContent(key, target) end,
-    })
-  end
+  for _, key in ipairs(contentKeys) do registerOne(key) end
   MedUI.Mux.syncTheme()
+  return true
+end
+
+-- Public API for other packages to contribute a surface that MedUI will
+-- expose as a Muxlet pane content type. `spec` mirrors an internal contentDef:
+--   key         unique MedUI key (string)            [required]
+--   contentId   unique Muxlet content id (string)    [required]
+--   name        menu label (string)                  [required]
+--   ready()     -> bool, widgets built yet           [required]
+--   widgets()   -> { Geyser widgets to embed }        [required]
+--   home()      -> Adjustable.Container to return to  [required unless all of
+--                                                       layout/afterDetach/restore given]
+--   description menu tooltip (string)                [optional]
+--   package     owning package name, for uninstall   [optional but recommended]
+--   ensure()    build widgets on demand, called just  [optional; for surfaces
+--               before the ready() check on apply       registered before their
+--                                                        widgets exist]
+--   layout/afterDetach/restore                       [optional custom hooks]
+-- Idempotent: re-registering the same key replaces the spec. Safe to call
+-- before Muxlet loads (picked up by the next register()) and before MedUI's
+-- own windows exist (ready()/widgets() are deferred).
+function MedUI.Mux.registerExternal(spec)
+  assert(type(spec) == "table", "registerExternal: spec must be a table")
+  local key = spec.key
+  assert(type(key) == "string" and key ~= "", "registerExternal: spec.key (string) required")
+  assert(type(spec.contentId) == "string" and spec.contentId ~= "", "registerExternal: spec.contentId (string) required")
+  assert(type(spec.name) == "string" and spec.name ~= "", "registerExternal: spec.name (string) required")
+  assert(type(spec.ready) == "function", "registerExternal: spec.ready (function) required")
+  assert(type(spec.widgets) == "function", "registerExternal: spec.widgets (function) required")
+  assert(type(spec.home) == "function"
+         or (spec.layout and spec.afterDetach and spec.restore),
+         "registerExternal: spec.home (function) required unless layout/afterDetach/restore are all provided")
+
+  -- Never let an external registration shadow a built-in surface.
+  if contentDefs[key] and not MedUI.Mux.external[key] then
+    cecho(string.format(
+      "\n<red>MedUI: '<yellow>%s<red>' is a built-in surface key; external registration ignored.\n", key))
+    return false
+  end
+
+  local isNew = contentDefs[key] == nil
+  contentDefs[key] = spec
+  applyDefDefaults(spec)
+  if isNew then table.insert(contentKeys, key) end
+  MedUI.Mux.external[key] = spec.package or true
+
+  -- Register with Muxlet now if present; otherwise MedUI.Mux.register() (fired
+  -- on Muxlet install / sysLoadEvent) registers it from contentKeys.
+  if Mux and Mux.registerContent then registerOne(key) end
+  return true
+end
+
+-- Tear down an externally registered surface: pull it home if embedded, drop
+-- it from the registries, and remove it from Muxlet's content menu. Muxlet has
+-- no public unregister, so clear the catalog entry directly (harmless when
+-- Muxlet is absent — the menu reads Mux._content live at open-time).
+function MedUI.Mux.unregisterExternal(key)
+  local def = contentDefs[key]
+  if not def or not MedUI.Mux.external[key] then return false end
+
+  local target = MedUI.Mux.hosted[key]
+  if target then
+    removeContent(key, target)
+    if target.contentBg then target.contentBg:show() end
+  end
+  MedUI.Mux.hosted[key] = nil
+  MedUI.Mux.pending[key] = nil
+  MedUI.Mux.external[key] = nil
+
+  if Mux and Mux._content then Mux._content[def.contentId] = nil end
+
+  contentDefs[key] = nil
+  for i, k in ipairs(contentKeys) do
+    if k == key then table.remove(contentKeys, i); break end
+  end
   return true
 end
 
@@ -484,22 +571,49 @@ function MedUI.Mux.status()
   cecho("<DeepSkyBlue>  Muxlet theme '<yellow>medui<DeepSkyBlue>' (MedUI accent colors): " .. themeNote .. "\n")
 end
 
+-- Re-register all content with Muxlet, then signal external packages that the
+-- MedUI.Mux.registerExternal API is live so they can (re)contribute their
+-- surfaces. Fired on every MedUI (re)load — a script reload rebuilds the
+-- file-local contentDefs, dropping external entries, so external handlers must
+-- re-register. They are idempotent, so a redundant fire is harmless.
+local function announceReady()
+  MedUI.Mux.register()
+  raiseEvent("MedUIMuxReady")
+end
+
 registerNamedEventHandler("MedUI", "MedMuxLoad", "sysLoadEvent",
-  function() MedUI.Mux.register() end)
+  function() announceReady() end)
 
 -- Covers both installation orders: Muxlet installed after MedUI, and MedUI
--- (re)installed while Muxlet is already present.
+-- (re)installed while Muxlet is already present. A MedUI reinstall rebuilds
+-- contentDefs, so re-announce; a Muxlet install just needs (re)registration
+-- (MedUI's external defs still live in contentDefs).
 registerNamedEventHandler("MedUI", "MedMuxInstall", "sysInstallPackage",
   function(_, pkg)
-    if pkg == "Muxlet" or pkg == "MedUI" then MedUI.Mux.register() end
+    if pkg == "MedUI" then
+      announceReady()
+    elseif pkg == "Muxlet" then
+      MedUI.Mux.register()
+    end
   end)
 
 registerNamedEventHandler("MedUI", "MedMuxUninstall", "sysUninstallPackage",
   function(_, pkg)
-    if pkg == "Muxlet" then MedUI.Mux.restoreAll() end
+    if pkg == "Muxlet" then
+      MedUI.Mux.restoreAll()
+      return
+    end
+    -- An external package that contributed a surface was removed: tear down
+    -- each surface it owns. Collect first, since unregisterExternal mutates
+    -- MedUI.Mux.external while we iterate.
+    local toRemove = {}
+    for key, owner in pairs(MedUI.Mux.external) do
+      if owner == pkg then toRemove[#toRemove + 1] = key end
+    end
+    for _, key in ipairs(toRemove) do MedUI.Mux.unregisterExternal(key) end
   end)
 
 registerNamedEventHandler("MedUI", "MedMuxReady", "MedUIReady",
   function() MedUI.Mux.completePending() end)
 
-MedUI.Mux.register()
+announceReady()
