@@ -174,8 +174,8 @@ local function sortHpMana(cur, max)
 end
 
 -- Returns a comparable value for the given player + column key. HP and Mana
--- honor the mpSortByPercent option (raw value by default — percentages all
--- tie at 1.0 when everyone is at full health and produce no visible reorder).
+-- honor the mpSortByPercent option (raw value by default, since percentages
+-- all tie at 1.0 when everyone is at full health and produce no visible reorder).
 local function sortValue(player, key)
     if key == "name" then
         return tostring(player.name or ""):lower()
@@ -437,12 +437,12 @@ end
 
 
 --- Build the clickable header row above the gauge rows. Headers for hidden
---- columns are skipped entirely — visibility is controlled from the MedUI
+--- columns are skipped entirely. Visibility is controlled from the MedUI
 --- Options dialog, not from the header.
 function MPWindow.setupGaugeHeader()
     -- The header is built once and the ref cached. If it was detached by a
     -- profile teardown (see isAttached) the cached object no longer renders, so
-    -- drop the stale refs and rebuild from scratch — the player rows already
+    -- drop the stale refs and rebuild from scratch. The player rows already
     -- self-heal this way via cleanupGaugeFrames/buildPlayerFrame.
     if MPWindow.headerRow and not isAttached(MPWindow.headerRow) then
         MPWindow.headerRow = nil

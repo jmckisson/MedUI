@@ -1,5 +1,5 @@
 --[[
-  MuxletBridge — optional integration with the Muxlet tmux-style window
+  MuxletBridge: optional integration with the Muxlet tmux-style window
   manager (https://github.com/tmtocloud/Muxlet).
 
   When Muxlet is installed, MedUI registers its surfaces (Map, Chat,
@@ -40,7 +40,7 @@ end
 
 -- Mudlet re-wraps a MiniConsole's entire text buffer on every resizeWindow,
 -- and Muxlet's divider drag calls organize()+reposition() on the whole split
--- for every mouse-move event — so dragging with consoles embedded crawls.
+-- for every mouse-move event, so dragging with consoles embedded crawls.
 -- While a widget is embedded, replace its reposition with a trailing-only
 -- debounce: as long as calls keep arriving (a drag in progress) nothing is
 -- redrawn at all; one real reposition runs once they stop for the delay.
@@ -101,7 +101,7 @@ local function detachAdjCont(home)
 end
 
 -- Move widgets back into the AdjCont's Inside container (where children
--- created with the AdjCont as parent actually live — Adjustable.Container:add
+-- created with the AdjCont as parent actually live. Adjustable.Container:add
 -- redirects there, but changeContainer goes through add2 which does not).
 local function restoreToAdjCont(home, widgets)
   if not home or not home.Inside then return end
@@ -498,7 +498,7 @@ end
 -- Tear down an externally registered surface: pull it home if embedded, drop
 -- it from the registries, and remove it from Muxlet's content menu. Muxlet has
 -- no public unregister, so clear the catalog entry directly (harmless when
--- Muxlet is absent — the menu reads Mux._content live at open-time).
+-- Muxlet is absent, the menu reads Mux._content live at open-time).
 function MedUI.Mux.unregisterExternal(key)
   local def = contentDefs[key]
   if not def or not MedUI.Mux.external[key] then return false end
@@ -552,7 +552,7 @@ function MedUI.Mux.completePending()
   end
 end
 
--- `medui mux` — report integration state and where each surface lives.
+-- `medui mux`: report integration state and where each surface lives.
 function MedUI.Mux.status()
   if not (Mux and Mux.registerContent) then
     cecho("\n<DeepSkyBlue>MedUI: Muxlet not detected. Install Muxlet (https://github.com/tmtocloud/Muxlet) to embed MedUI windows in panes.\n")
@@ -567,13 +567,13 @@ function MedUI.Mux.status()
   end
   local themeNote = (Mux._activeThemeName == "medui")
     and "active"
-    or "available — switch with '<yellow>mux theme medui<DeepSkyBlue>'"
+    or "available, switch with '<yellow>mux theme medui<DeepSkyBlue>'"
   cecho("<DeepSkyBlue>  Muxlet theme '<yellow>medui<DeepSkyBlue>' (MedUI accent colors): " .. themeNote .. "\n")
 end
 
 -- Re-register all content with Muxlet, then signal external packages that the
 -- MedUI.Mux.registerExternal API is live so they can (re)contribute their
--- surfaces. Fired on every MedUI (re)load — a script reload rebuilds the
+-- surfaces. Fired on every MedUI (re)load. A script reload rebuilds the
 -- file-local contentDefs, dropping external entries, so external handlers must
 -- re-register. They are idempotent, so a redundant fire is harmless.
 local function announceReady()

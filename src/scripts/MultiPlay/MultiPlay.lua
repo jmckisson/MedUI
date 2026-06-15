@@ -50,7 +50,7 @@ MultiPlay = {
 -- locally. The tell* helpers check this and bail out, so a broadcast whose
 -- payload itself matches another MultiPlay alias (e.g. someone types `-+foo`,
 -- or has a local alias that calls tellAll) is not re-broadcast by every
--- receiver — which would amplify into an exponential message storm.
+-- receiver, which would amplify into an exponential message storm.
 MultiPlay._handlingBroadcast = false
 
 local function runReceivedCommand(message)
@@ -460,7 +460,7 @@ function MultiPlay.enableModule()
     -- Toggling MultiPlay back on should always re-open the stats window,
     -- even if the user previously X-closed it (which sets the persistent
     -- hidden flag). forceShowAdjContainer clears both flags and persists
-    -- the cleared state. Skip while the content lives in a Muxlet pane —
+    -- the cleared state. Skip while the content lives in a Muxlet pane, since
     -- the home container is intentionally empty and hidden.
     if MedUI and MedUI.muxHosted and MedUI.muxHosted("multiplay") then
         -- embedded; leave the floating frame hidden

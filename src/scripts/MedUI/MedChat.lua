@@ -48,7 +48,7 @@ local function medieviaTabbedChat_InitMedChat()
   }, MedChat.AdjCont)
 
   MedChat.AdjCont:connectToBorder("right")
-  -- Respect the autoloaded hidden state — if the user closed the chat AdjCont
+  -- Respect the autoloaded hidden state: if the user closed the chat AdjCont
   -- via its X button last session, leave it closed (use `medui showall` to
   -- bring it back). The AdjCont is shown by default for fresh installs.
   if not MedChat.AdjCont.hidden then

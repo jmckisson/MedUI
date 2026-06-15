@@ -381,7 +381,7 @@ end
 -- Overrides the X-button on an AdjustableContainer to persist the hidden
 -- state immediately. AdjCont's built-in autoSave only fires on sysExitEvent,
 -- so closing a panel and then resetProfile-ing would reload the old visible
--- state — call save() right after hiding so the new state hits disk.
+-- state. Call save() right after hiding so the new state hits disk.
 function MedUI.persistOnClose(adjCont)
   if not adjCont or not adjCont.exitLabel then return end
   adjCont.exitLabel:setClickCallback(function()
@@ -406,10 +406,10 @@ end
 
 -- Force-restore the Map / Chat / MultiPlay AdjustableContainers. Used after
 -- the user has X-closed one (which persists across sessions via AdjCont
--- autoSave) and wants it back. Gauges are not touched — toggle those via
+-- autoSave) and wants it back. Gauges are not touched; toggle those via
 -- `medui gauges`.
 function MedUI.showAll()
-  -- Skip surfaces currently embedded in a Muxlet pane — their AdjConts are
+  -- Skip surfaces currently embedded in a Muxlet pane. Their AdjConts are
   -- intentionally empty and hidden; re-showing them would display bare frames.
   if not MedUI.muxHosted("map") then
     MedUI.forceShowAdjContainer(MedUI.MedMap and MedUI.MedMap.AdjCont)
@@ -526,7 +526,7 @@ MedUI.buffIconTable = {
 -- (mapCols x mapRows characters) fits inside the map console. Cell sizes come
 -- from calcFontSize(<window name>), the same 'W'-advance metric Mudlet itself
 -- uses for layout, which only reflects a size after it has been applied to the
--- console — so each size is probed once and cached for the session.
+-- console, so each size is probed once and cached for the session.
 MedUI.MedMap.cellCache = MedUI.MedMap.cellCache or {}
 
 local MAP_FONT_MIN, MAP_FONT_MAX = 4, 40
@@ -789,7 +789,7 @@ function MedUI.InitUI()
 
   MedUI.MedMap.Console:setFont("Medievia Mudlet Sans Mono")
   MedUI.MedMap.AdjCont:connectToBorder("right")
-  -- Respect the autoloaded hidden state — if the user closed the map AdjCont
+  -- Respect the autoloaded hidden state: if the user closed the map AdjCont
   -- via its X button last session, leave it closed (use `medui showall` to
   -- bring it back). The AdjCont is shown by default for fresh installs.
   if not MedUI.MedMap.AdjCont.hidden then
@@ -895,8 +895,8 @@ end
 --Used to hide all of the buffs before an update
 function MedUI.clearAffects()
 
-  -- Geyser :hide() rather than raw hideWindow() so the hidden flag is set —
-  -- otherwise any show()/reposition cascade on an ancestor container (e.g.
+  -- Geyser :hide() rather than raw hideWindow() so the hidden flag is set.
+  -- Otherwise any show()/reposition cascade on an ancestor container (e.g.
   -- a Muxlet pane hosting the BuffBox) re-shows every icon.
   for k, v in pairs(MedUI.buffIconTable) do
     if v.label then
@@ -1225,7 +1225,7 @@ function MedUI.config(arg)
   end
 end
 
--- `medui help` — render the same config screen as bare `medui`, then
+-- `medui help`: render the same config screen as bare `medui`, then
 -- print a reference of every MedUI alias / keybinding underneath.
 function MedUI.help()
   MedUI.config("")
@@ -1348,7 +1348,7 @@ function MedUI.reconfigure()
     MedUI.applyThemeToAllAdjContainers()
 
     -- Re-assert hidden state last so it overrides the show()/border calls above.
-    -- Skipped when not hidden — reconfigure already left everything visible.
+    -- Skipped when not hidden; reconfigure already left everything visible.
     if MedUI.options.uiHidden then
       MedUI.applyUIVisibility()
     end
@@ -1427,7 +1427,7 @@ function MedUI.eventHandler(event, ...)
         end
 
         -- The map container is sized in percentages, so a main window resize
-        -- changes its pixel size — re-fit the last captured map.
+        -- changes its pixel size. Re-fit the last captured map.
         if windowName == "main" and MedUI.MedMap and MedUI.MedMap.fitMapFont then
           MedUI.MedMap.fitMapFont()
         end
@@ -1555,7 +1555,7 @@ MedUI.configAliases = {
   tempAlias("^medui theme (\\S+)$", [[MedUI.setTheme(matches[2])]])
 }
 
--- `medui theme <arg>` — arg is either a class name (warrior/cleric/mage/thief)
+-- `medui theme <arg>`: arg is either a class name (warrior/cleric/mage/thief)
 -- or a hex color (#RRGGBB / RRGGBB), which selects the Custom theme.
 function MedUI.setTheme(arg)
   arg = arg or ""
@@ -1593,7 +1593,7 @@ MedUI.classToTheme = {
 }
 
 -- Fires from the gmcp.Char.Info handler. Silent (no cecho) since this runs
--- automatically on each Char.Info push — log spam is not what we want.
+-- automatically on each Char.Info push and we don't want to spam the log.
 function MedUI.applyClassTheme()
   if not MedUI.options or not MedUI.options.autoDetectTheme then return end
   if not gmcp or not gmcp.Char or not gmcp.Char.Info then return end
@@ -1657,7 +1657,7 @@ function MedUI.expandSendVariables(event, command)
       table.concat(missing, ", ")))
   end
 
-  -- Nothing actually expanded (bare '@', or only unknown names) — let the
+  -- Nothing actually expanded (bare '@', or only unknown names), so let the
   -- original input go to the game unchanged.
   if expanded == command then return end
 
