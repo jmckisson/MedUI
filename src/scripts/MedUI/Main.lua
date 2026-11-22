@@ -1385,6 +1385,7 @@ function MedUI.loadOptions()
   if MedUI.options.mpSortByPercent == nil then MedUI.options.mpSortByPercent = false end
   if MedUI.options.mapAutoFit == nil then MedUI.options.mapAutoFit = true end
   MedUI.options.mpHiddenColumns = MedUI.options.mpHiddenColumns or {}
+  MedUI.options.mpHiddenPlayers = MedUI.options.mpHiddenPlayers or {}
 
   -- Share the persisted groups table with MultiPlay so any mutation lands in
   -- MedUI.options and gets written by the next saveOptions() call.

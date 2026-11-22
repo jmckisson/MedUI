@@ -1,0 +1,1 @@
+MPWindow.listHiddenPlayers()

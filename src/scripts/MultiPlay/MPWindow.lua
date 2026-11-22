@@ -266,6 +266,101 @@ function MPWindow.getPlayerGroup(playerName)
 end
 
 
+-- Persisted set of players the user has hidden from the window, keyed by
+-- lowercased name with the display-cased name as the value (used to list them
+-- in the Unhide submenu). Lives in MedUI.options so it is saved per character.
+local function getHiddenPlayers()
+    if not MedUI or not MedUI.options then return nil end
+    MedUI.options.mpHiddenPlayers = MedUI.options.mpHiddenPlayers or {}
+    return MedUI.options.mpHiddenPlayers
+end
+
+
+local function isSelfName(name)
+    local me = MultiPlay.myPlayerName
+    return name and me and name:lower() == me:lower() or false
+end
+
+
+local function mpMessage(fmt, ...)
+    cecho(string.format("\n<DeepSkyBlue>MultiPlay: <white>" .. fmt .. "\n", ...))
+end
+
+
+--- Hide a player's row from the window. Their vitals keep being collected so
+--- the row is current as soon as they are unhidden. Your own row can't be hidden.
+function MPWindow.hidePlayer(name)
+    if not name or name == "" then return false end
+    local hidden = getHiddenPlayers()
+    if not hidden then return false end
+    if isSelfName(name) then
+        mpMessage("You can't hide your own row")
+        return false
+    end
+
+    local key = name:lower()
+    local display = name:sub(1, 1):upper() .. name:sub(2)
+    for _, p in ipairs(MultiPlay.myForm) do
+        if p.name and p.name:lower() == key then
+            display = p.name
+            break
+        end
+    end
+
+    hidden[key] = display
+    if MedUI.saveOptions then MedUI.saveOptions(true) end
+    MPWindow.invalidateMenus()
+    raiseEvent("MultiPlayConsoleUpdate")
+    mpMessage("Hid <yellow>%s<white> from the window (<yellow>#-h<white> to unhide)", display)
+    return true
+end
+
+
+--- Unhide one player, or everyone when name is nil/empty.
+function MPWindow.unhidePlayer(name)
+    local hidden = getHiddenPlayers()
+    if not hidden then return false end
+
+    if not name or name == "" then
+        if next(hidden) == nil then
+            mpMessage("No hidden players")
+            return false
+        end
+        for k in pairs(hidden) do hidden[k] = nil end
+        mpMessage("Unhid all players")
+    else
+        local key = name:lower()
+        local display = hidden[key]
+        if not display then
+            mpMessage("<yellow>%s<white> is not hidden", name)
+            return false
+        end
+        hidden[key] = nil
+        mpMessage("Unhid <yellow>%s", display)
+    end
+
+    if MedUI.saveOptions then MedUI.saveOptions(true) end
+    MPWindow.invalidateMenus()
+    raiseEvent("MultiPlayConsoleUpdate")
+    return true
+end
+
+
+--- Print the hidden players to the main console.
+function MPWindow.listHiddenPlayers()
+    local names = {}
+    for _, display in pairs(getHiddenPlayers() or {}) do
+        table.insert(names, display)
+    end
+    if #names == 0 then
+        mpMessage("No hidden players")
+        return
+    end
+    table.sort(names)
+    mpMessage("Hidden players: <yellow>%s", table.concat(names, "<white>, <yellow>"))
+end
+
+
 -- Geyser's createMenuItems only adds labels; it never prunes ones that were
 -- removed from MenuItems. Walk the cached MenuLabels/nestedLabels and drop
 -- anything not present in the fresh items list so stale entries (e.g. "Remove
@@ -324,6 +419,23 @@ function MPWindow.setupGroupMenu(label, playerName)
         table.insert(menuItems, "Remove from " .. currentGroup)
     end
 
+    -- Hide this row (not offered on your own row)
+    local isSelf = isSelfName(playerName)
+    if not isSelf then
+        table.insert(menuItems, "Hide")
+    end
+
+    -- Hidden players as a submenu under "Unhide"
+    local hiddenNames = {}
+    for _, display in pairs(getHiddenPlayers() or {}) do
+        table.insert(hiddenNames, display)
+    end
+    table.sort(hiddenNames)
+    if #hiddenNames > 0 then
+        table.insert(menuItems, "Unhide")
+        table.insert(menuItems, hiddenNames)
+    end
+
     if not label.rightClickMenu then
         label:createRightClickMenu({
             MenuItems = menuItems,
@@ -372,6 +484,20 @@ function MPWindow.setupGroupMenu(label, playerName)
                 cecho(string.format("\n<DeepSkyBlue>MultiPlay: <white>Removed <yellow>%s<white> from group <yellow>%s\n", playerName, currentGroup))
             end
             closeAllLevels(label)
+        end)
+    end
+
+    if not isSelf then
+        label:setMenuAction("Hide", function()
+            closeAllLevels(label)
+            MPWindow.hidePlayer(playerName)
+        end)
+    end
+
+    for _, display in ipairs(hiddenNames) do
+        label:setMenuAction("Unhide." .. display, function()
+            closeAllLevels(label)
+            MPWindow.unhidePlayer(display)
         end)
     end
 end
@@ -791,9 +917,11 @@ function MPWindow.updatePlayerFrame(index, player)
         end
     end
 
-    -- Only rebuild the right-click menu when group membership has actually
-    -- changed, not on every vitals tick.
-    if cells.name and frame.menuVersion ~= MPWindow.groupVersion then
+    -- Only rebuild the right-click menu when group/hidden membership changed
+    -- or a different player now occupies this row (sorting, hiding), not on
+    -- every vitals tick. The menu actions close over the player name, so a
+    -- stale menu would act on whoever used to be in this row.
+    if cells.name and (frame.menuVersion ~= MPWindow.groupVersion or frame.playerName ~= player.name) then
         MPWindow.setupGroupMenu(cells.name, player.name)
         frame.menuVersion = MPWindow.groupVersion
     end
@@ -833,8 +961,10 @@ function MPWindow.getDisplayList()
         list[n] = self
     end
     local selfKey = self and self.name and self.name:lower() or nil
+    local hidden = getHiddenPlayers() or {}
     for _, p in ipairs(MultiPlay.myForm) do
-        if not (selfKey and p.name and p.name:lower() == selfKey) then
+        local key = p.name and p.name:lower()
+        if not (selfKey and key == selfKey) and not (key and hidden[key]) then
             n = n + 1
             list[n] = p
         end

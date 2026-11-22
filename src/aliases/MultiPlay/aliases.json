@@ -47,5 +47,26 @@
               "regex": "^#\\?$",
               "script": "",
               "isFolder": "no"
+       },
+       {
+              "name": "HidePlayer",
+              "isActive": "yes",
+              "regex": "^#\\+h (\\w+)$",
+              "script": "",
+              "isFolder": "no"
+       },
+       {
+              "name": "UnhidePlayer",
+              "isActive": "yes",
+              "regex": "^#\\-h(?: (\\w+))?$",
+              "script": "",
+              "isFolder": "no"
+       },
+       {
+              "name": "ListHidden",
+              "isActive": "yes",
+              "regex": "^#h$",
+              "script": "",
+              "isFolder": "no"
        }
 ]
