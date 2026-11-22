@@ -1248,6 +1248,7 @@ function MedUI.help()
       {"medui mpgauges",            "Toggle MultiPlay gauge display mode"},
       {"medui autotheme",           "Toggle auto-detecting theme from class"},
       {"medui mux",                 "Show Muxlet integration status (embed windows in panes)"},
+      {"medui mux theme",           "Switch Muxlet to the MedUI-colored 'medui' theme"},
     }},
     {"General", {
       {"/<N> <cmd>",                "Repeat <cmd> N times ('#' is replaced with the index)"},
@@ -1553,6 +1554,7 @@ MedUI.configAliases = {
   tempAlias("^medui showall$", [[MedUI.showAll()]]),
   tempAlias("^medui help$", [[MedUI.help()]]),
   tempAlias("^medui mux$", [[if MedUI.Mux then MedUI.Mux.status() end]]),
+  tempAlias("^medui mux theme$", [[if MedUI.Mux then MedUI.Mux.useTheme() end]]),
   tempAlias("^medui theme (\\S+)$", [[MedUI.setTheme(matches[2])]])
 }
 

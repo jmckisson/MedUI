@@ -73,10 +73,10 @@ local function unthrottleReposition(w)
 end
 
 -- Title the hosting pane after the embedded surface, remembering the prior
--- name so it can be restored when the content is removed. Tab targets are
--- plain proxy tables without setName; skip those.
+-- name so it can be restored when the content is removed. Tabs (MuxTab) have
+-- no setName (they're renamed through their host); skip those.
 local function namePane(target, name)
-  if type(target.setName) ~= "function" or target.noRename then return end
+  if type(target.setName) ~= "function" or target.renamable == false then return end
   if target._meduiPrevName == nil and target.name ~= name then
     target._meduiPrevName = target.name
   end
@@ -129,6 +129,11 @@ local contentDefs = {
     end,
     widgets = function() return {MedUI.MedMap.Console} end,
     home = function() return MedUI.MedMap.AdjCont end,
+    -- The floating map refits its font on AdjustableContainerRepositionFinish;
+    -- embedded, the pane's size changes arrive through Muxlet's resize hook.
+    resize = function(_target)
+      if MedUI.MedMap and MedUI.MedMap.fitMapFont then MedUI.MedMap.fitMapFont() end
+    end,
   },
 
   chat = {
@@ -235,8 +240,14 @@ local function applyContent(key, target)
   end
 
   MedUI.Mux.pending[key] = nil
+  -- Muxlet 2.x gives each applied content its own slot container and only
+  -- points target.content at it for the duration of its apply() call. A
+  -- deferred apply (completePending, after MedUI initializes) runs outside
+  -- that window, so target.content is the pane's outer content area there;
+  -- use the slot directly so every embed lands in the same place.
+  local host = target._contentSlot or target.content
   for _, w in ipairs(def.widgets()) do
-    w:changeContainer(target.content)
+    w:changeContainer(host)
   end
   def.layout()
   -- Muxlet's pane chrome was created after MedUI's widgets, so it sits above
@@ -271,20 +282,36 @@ local function removeContent(key, target)
   local hosted = MedUI.Mux.hosted[key]
   if not hosted or hosted.id ~= target.id then return end
   MedUI.Mux.hosted[key] = nil
-  unnamePane(hosted)
-  if not def.ready() then return end
-  for _, w in ipairs(def.widgets()) do
-    unthrottleReposition(w)
+
+  -- Muxlet 2.x deletes the content slot, recursively, right after remove()
+  -- returns, so the live widgets must be out of it before anything else here
+  -- gets a chance to throw. If the normal restore fails, park them on the main
+  -- window rather than let them be destroyed with the slot.
+  if def.ready() then
+    for _, w in ipairs(def.widgets()) do
+      unthrottleReposition(w)
+    end
+    local ok, err = pcall(def.restore)
+    if not ok then
+      for _, w in ipairs(def.widgets()) do
+        pcall(w.changeContainer, w, "main")
+      end
+      cecho(string.format("\n<red>MedUI: error returning '%s' from Muxlet: %s\n", def.name, tostring(err)))
+    end
   end
-  def.restore()
+  pcall(unnamePane, hosted)
 end
 
 -- ── Muxlet theme ──────────────────────────────────────────────────────────────
 -- A "medui" Muxlet theme derived from the active MedUI class accent: Muxlet's
--- dark theme with the chrome (pane borders, titlebars, focus ring, menus,
--- tabs, drag ghosts) recolored to match MedUI's containers. Registered
--- alongside the content types and re-synced when the MedUI theme changes;
--- switch to it with `mux theme medui` (Muxlet persists the choice).
+-- dark theme with the chrome (pane borders, titlebars, menus, tabs, drag
+-- ghosts) recolored to match MedUI's containers. Registered alongside the
+-- content types and re-synced when the MedUI theme changes; switch to it with
+-- `medui mux theme` or Muxlet Settings > Design (Muxlet persists the choice).
+--
+-- Muxlet 2.x themes are sparse token tables layered over the dark fallback
+-- (see Muxlet's library/themes/light.lua for the full key list); anything not
+-- listed here keeps the dark default.
 
 local function rgba(hex, alpha)
   hex = (hex or ""):gsub("#", "")
@@ -295,113 +322,70 @@ local function rgba(hex, alpha)
 end
 
 local function buildMuxTheme(t)
-  return Mux._merge(Mux._themes["dark"], {
-    paneOuterCss = string.format([[
-        background-color: rgba(10, 10, 16, 248);
-        border: 2px solid %s;
-        border-radius: 3px;
-    ]], rgba(t.accent, 0.60)),
+  local textColor = "rgba(232, 228, 228, 0.95)"
+  return {
+    -- Pane frame. Pure black content like MedUI's consoles and containers, so
+    -- embedded content blends into the pane instead of sitting on dark gray.
+    ["pane.border.color"]             = rgba(t.accent, 0.60),
+    ["content.bg"]                    = "rgba(0, 0, 0, 255)",
 
-    -- Pure black like MedUI's consoles and containers, so embedded content
-    -- blends into the pane instead of sitting on dark gray.
-    contentCss = [[
-        background-color: rgba(0, 0, 0, 255);
-        border: none;
-    ]],
+    -- Titlebar: the mid tone of the gradient MedUI.themedAdjLabelStyle puts
+    -- on the AdjCont title bars. Kept a flat color because Muxlet's Design
+    -- settings edit titlebar.bg as a color field.
+    ["titlebar.bg"]                   = t.accentMid,
+    ["titlebar.borderBottom.color"]   = t.accent,
+    ["titlebar.text.color"]           = textColor,
 
-    -- Same gradient MedUI.themedAdjLabelStyle puts on the AdjCont title bars.
-    titlebarCss = string.format([[
-        background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-            stop:0 %s, stop:1 %s);
-        border-bottom: 1px solid %s;
-        color: rgba(232, 228, 228, 0.95);
-        font-size: 11px;
-        font-weight: bold;
-    ]], t.accentMid, t.accentDark, t.accent),
-    titlebarTextColor = "rgba(232, 228, 228, 0.95)",
+    -- Split handles
+    ["handle.hover.bg"]               = rgba(t.hoverBorder, 0.65),
+    ["cornerHandle.hover.bg"]         = rgba(t.hoverBorder, 0.45),
 
-    focusedFrameCss = string.format([[
-        background-color: rgba(10, 10, 16, 248);
-        border: 2px solid %s;
-        border-radius: 3px;
-    ]], rgba(t.hoverBorder, 0.90)),
+    -- Context menu
+    ["contextMenu.bg"]                = "rgba(18, 18, 28, 252)",
+    ["contextMenu.border.color"]      = rgba(t.hoverBorder, 0.55),
+    ["contextMenu.text.color"]        = "rgba(215, 215, 230, 0.95)",
+    ["contextMenuItem.hover.bg"]      = rgba(t.accent, 0.35),
 
-    revealStripHoverCss = string.format([[
-        background-color: %s;
-        border: none;
-        border-bottom: 1px solid %s;
-    ]], rgba(t.accent, 0.25), rgba(t.hoverBorder, 0.50)),
+    -- Drag ghosts / insertion markers
+    ["ghostSlot.bg"]                  = "rgba(20, 16, 18, 180)",
+    ["ghostSlot.border.color"]        = rgba(t.accent, 0.50),
+    ["ghostSlot.hover.bg"]            = "rgba(28, 20, 22, 200)",
+    ["ghostSlot.hover.border.color"]  = rgba(t.hoverBorder, 0.65),
+    ["ghostSlot.drop.bg"]             = rgba(t.accentDark, 0.85),
+    ["ghostSlot.drop.border.color"]   = rgba(t.hoverBorder, 0.85),
+    ["insertionGhost.bg"]             = rgba(t.accent, 0.25),
+    ["insertionGhost.border.color"]   = rgba(t.hoverBorder, 0.75),
 
-    handleHoverCss = string.format([[
-        background-color: %s;
-        border: none;
-    ]], rgba(t.hoverBorder, 0.65)),
-    cornerHandleHoverCss = string.format([[
-        background-color: %s;
-        border: none;
-        border-radius: 2px;
-    ]], rgba(t.hoverBorder, 0.45)),
+    -- Tabs
+    ["tabDropTarget.bg"]              = rgba(t.accentDark, 0.90),
+    ["tabDropTarget.borderBottom.color"] = rgba(t.hoverBorder, 0.55),
+    ["tab.active.bg"]                 = rgba(t.accentDark, 1.0),
+    ["tab.active.border.color"]       = rgba(t.hoverBorder, 0.75),
+    ["tab.active.text.color"]         = "rgba(238, 232, 232, 1.0)",
+    ["tab.hover.highlight"]           = rgba(t.hoverBorder, 0.65),
+  }
+end
 
-    contextMenuCss = string.format([[
-        background-color: rgba(18, 18, 28, 252);
-        border: 1px solid %s;
-        border-radius: 4px;
-        color: rgba(215, 215, 230, 0.95);
-        font-size: 11px;
-    ]], rgba(t.hoverBorder, 0.55)),
-    contextMenuItemHoverCss = string.format(
-      "color:rgba(255,255,255,1.0);background-color:%s;border:none;font-size:11px;",
-      rgba(t.accent, 0.35)),
-
-    ghostSlotCss = string.format([[
-        background-color: rgba(20, 16, 18, 180);
-        border: 2px dashed %s;
-        border-radius: 3px;
-    ]], rgba(t.accent, 0.50)),
-    ghostSlotHoverCss = string.format([[
-        background-color: rgba(28, 20, 22, 200);
-        border: 2px dashed %s;
-        border-radius: 3px;
-    ]], rgba(t.hoverBorder, 0.65)),
-    ghostSlotDropHighlightCss = string.format([[
-        background-color: %s;
-        border: 2px solid %s;
-        border-radius: 3px;
-    ]], rgba(t.accentDark, 0.85), rgba(t.hoverBorder, 0.85)),
-    insertionGhostCss = string.format([[
-        background-color: %s;
-        border: 2px solid %s;
-        border-radius: 2px;
-    ]], rgba(t.accent, 0.25), rgba(t.hoverBorder, 0.75)),
-
-    hintOverlayCss = string.format([[
-        background-color: rgba(15, 15, 24, 235);
-        border: 1px solid %s;
-        border-radius: 5px;
-        color: rgba(210, 220, 235, 0.95);
-        font-size: 11px;
-        font-family: "Consolas", "Monaco", monospace;
-        padding: 8px;
-    ]], rgba(t.hoverBorder, 0.55)),
-    hintKeyColor = rgba(t.hoverBorder, 1.0),
-
-    tabDropTargetBarCss = string.format([[
-        background-color: %s;
-        border-bottom: 2px solid %s;
-    ]], rgba(t.accentDark, 0.90), rgba(t.hoverBorder, 0.55)),
-    tabActiveCss = string.format([[
-        QLabel {
-            background-color: %s;
-            border: 1px solid rgba(255, 255, 255, 0.22);
-            border-top: 2px solid %s;
-            border-bottom: none;
-            color: rgba(238, 232, 232, 1.0);
-            font-size: 11px;
-            font-weight: bold;
-            padding: 0 4px;
-        }
-    ]], rgba(t.accentDark, 1.0), rgba(t.hoverBorder, 0.75)),
-  })
+-- Muxlet's persisted theme choice. Muxlet 1.x saved it as mux.theme; 2.x uses
+-- muxtheme.active, whose get() returns its "dark" default when nothing was
+-- ever saved, so Muxlet's own fallback to the old key never fires. Carry a
+-- legacy "medui" choice over once so upgrading from 1.x keeps the MedUI look
+-- (the setting's onChange applies the theme). Call only after "medui" is
+-- registered.
+local function savedMuxTheme()
+  if not (Mux.settings and Mux.settings.get) then return nil end
+  local data = Mux.settings._data
+  local explicit = data and data.muxtheme and data.muxtheme.active
+  if explicit == nil and data and data.mux and data.mux.theme == "medui" and Mux.settings.set then
+    if Mux.settings.set("muxtheme", "active", "medui") then
+      explicit = "medui"
+      -- One-shot: drop the retired key so clearing the theme later doesn't
+      -- re-migrate it.
+      data.mux.theme = nil
+      if Mux.settings.save then Mux.settings.save() end
+    end
+  end
+  return explicit or Mux.settings.get("muxtheme", "active")
 end
 
 -- Register/refresh the "medui" theme. Re-applies it when it is already the
@@ -409,15 +393,14 @@ end
 -- theme choice is "medui" but it couldn't be applied at startup because
 -- MedUI hadn't registered it yet.
 function MedUI.Mux.syncTheme()
-  if not (Mux and Mux.registerTheme and Mux.applyTheme and Mux._merge
-          and Mux._themes and Mux._themes["dark"] and MedUI.getTheme) then
+  if not (Mux and Mux.registerTheme and Mux.applyTheme and MedUI.getTheme) then
     return false
   end
   local t = MedUI.getTheme()
   local accentChanged = MedUI.Mux._themeAccent ~= t.accent
   Mux.registerTheme("medui", buildMuxTheme(t))
   MedUI.Mux._themeAccent = t.accent
-  local saved = Mux.settings and Mux.settings.get and Mux.settings.get("mux", "theme")
+  local saved = savedMuxTheme()
   if (Mux._activeThemeName == "medui" and accentChanged)
      or (Mux._activeThemeName ~= "medui" and saved == "medui") then
     Mux.applyTheme("medui")
@@ -425,16 +408,112 @@ function MedUI.Mux.syncTheme()
   return true
 end
 
+-- `medui mux theme`: switch Muxlet to the "medui" theme. Muxlet 2.5.1's own
+-- `mux theme <name>` writes the retired mux.theme setting and fails, so set
+-- muxtheme.active (what Settings > Design's theme picker writes) directly.
+function MedUI.Mux.useTheme()
+  if not (Mux and Mux.settings and Mux.settings.set and MedUI.Mux.syncTheme()) then
+    cecho("\n<DeepSkyBlue>MedUI: Muxlet not detected.\n")
+    return
+  end
+  local ok, err = Mux.settings.set("muxtheme", "active", "medui")
+  if ok then
+    cecho("\n<DeepSkyBlue>MedUI: Muxlet theme set to '<yellow>medui<DeepSkyBlue>'.\n")
+  else
+    cecho(string.format("\n<red>MedUI: couldn't set the Muxlet theme: %s\n", tostring(err)))
+  end
+end
+
 -- Register a single content key with Muxlet. Caller must ensure Muxlet is
 -- present (Mux.registerContent exists).
+--
+-- Every MedUI surface is a singleton: its live widgets can only be in one
+-- place, so Muxlet blocks a second pane from taking it (with a dialog naming
+-- where it is) rather than leaving two panes claiming it in the saved layout.
+-- Muxlet tracks the holder on the def table itself (_activeTargetRef), so
+-- carry it over when re-registering (script save, MedUI reinstall,
+-- muxletReady), or the fresh def would forget which pane holds the surface.
 local function registerOne(key)
   local def = contentDefs[key]
+  local prev = Mux._content and Mux._content[def.contentId]
+  local resize = def.resize
   Mux.registerContent(def.contentId, {
     name = def.name,
     description = def.description,
+    group = def.group or "MedUI",
+    singleton = true,
     apply = function(target) applyContent(key, target) end,
     remove = function(target) removeContent(key, target) end,
+    resize = resize and function(target)
+      if MedUI.Mux.hosted[key] == target then resize(target) end
+    end or nil,
+    _activeTargetRef = prev and prev._activeTargetRef or nil,
   })
+end
+
+local function isMedUIContentId(id)
+  for _, key in ipairs(contentKeys) do
+    if contentDefs[key].contentId == id then return true end
+  end
+  return false
+end
+
+-- Hand back any MedUI surface held by a tab (or its sub-tabs) that is about to
+-- be closed. Mux._removeContent runs our remove() and then tidies Muxlet's own
+-- bookkeeping (slot, singleton ref, placeholder) the same way a content change
+-- does.
+function MedUI.Mux.releaseTab(tab)
+  for _, sub in ipairs(tab._tabs or {}) do MedUI.Mux.releaseTab(sub) end
+  for _, sub in ipairs(tab._hiddenTabs or {}) do MedUI.Mux.releaseTab(sub) end
+  if tab._activeContent and isMedUIContentId(tab._activeContent) and Mux._removeContent then
+    Mux._removeContent(tab)
+  end
+end
+
+-- Muxlet 2.5.1's MuxSurface:removeTab (closing a tab) hides the tab without
+-- calling its content's remove(), which would strand MedUI's live widgets in
+-- the dead tab until a profile reload. Wrap it to release MedUI content first.
+-- Done once per loaded copy of Muxlet (a Muxlet reinstall defines a fresh
+-- MuxSurface, which gets wrapped on the next register()). The wrapper calls
+-- the global MedUI.Mux.releaseTab so a MedUI script reload is picked up.
+local function patchTabClose()
+  if not (MuxSurface and type(MuxSurface.removeTab) == "function") then return end
+  if MuxSurface._meduiTabClosePatched then return end
+  local original = MuxSurface.removeTab
+  MuxSurface.removeTab = function(self, tabId, ...)
+    local tab = self._findTab and self:_findTab(tabId)
+    if tab and tab.closeable ~= false and MedUI and MedUI.Mux and MedUI.Mux.releaseTab then
+      local ok, err = pcall(MedUI.Mux.releaseTab, tab)
+      if not ok then
+        cecho(string.format("\n<red>MedUI: error releasing content from closed Muxlet tab: %s\n", tostring(err)))
+      end
+    end
+    return original(self, tabId, ...)
+  end
+  MuxSurface._meduiTabClosePatched = true
+end
+
+-- A MedUI uninstall/reinstall (e.g. every rebuild) pulls the widgets home via
+-- restoreAll, but the pane keeps its content assignment and, being a
+-- singleton, Muxlet's record of it as the holder (carried over by
+-- registerOne). Left alone, that pane would sit empty while Muxlet refused to
+-- place the surface anywhere else. Re-embed into the recorded holder instead:
+-- immediately if MedUI's windows exist, else parked in pending for MedUIReady
+-- (applyContent handles both). Script reloads keep MedUI.Mux.hosted, so they
+-- are skipped.
+local function reclaimHeldSurfaces()
+  for _, key in ipairs(contentKeys) do
+    local def = contentDefs[key]
+    local muxDef = Mux._content and Mux._content[def.contentId]
+    local holder = muxDef and muxDef._activeTargetRef
+    if holder and holder._activeContent == def.contentId
+       and not MedUI.Mux.hosted[key] and not MedUI.Mux.pending[key] then
+      local ok, err = pcall(applyContent, key, holder)
+      if not ok then
+        cecho(string.format("\n<red>MedUI: couldn't re-embed '%s' in Muxlet: %s\n", def.name, tostring(err)))
+      end
+    end
+  end
 end
 
 -- Register (or re-register, e.g. after a script save) all MedUI content
@@ -442,6 +521,8 @@ end
 function MedUI.Mux.register()
   if not (Mux and Mux.registerContent) then return false end
   for _, key in ipairs(contentKeys) do registerOne(key) end
+  reclaimHeldSurfaces()
+  patchTabClose()
   MedUI.Mux.syncTheme()
   return true
 end
@@ -461,6 +542,10 @@ end
 --               before the ready() check on apply       registered before their
 --                                                        widgets exist]
 --   layout/afterDetach/restore                       [optional custom hooks]
+--   resize(target) called when the hosting pane       [optional]
+--               changes size (Muxlet's resize hook)
+--   group       Muxlet Content Library section        [optional; default "MedUI"]
+-- Like the built-ins, external surfaces are registered as Muxlet singletons.
 -- Idempotent: re-registering the same key replaces the spec. Safe to call
 -- before Muxlet loads (picked up by the next register()) and before MedUI's
 -- own windows exist (ready()/widgets() are deferred).
@@ -503,10 +588,17 @@ function MedUI.Mux.unregisterExternal(key)
   local def = contentDefs[key]
   if not def or not MedUI.Mux.external[key] then return false end
 
-  local target = MedUI.Mux.hosted[key]
+  -- Let Muxlet clear the pane properly (slot, singleton ref, placeholder) when
+  -- it can, since the content id is about to vanish from its catalog; it calls
+  -- our remove(), which brings the widgets home.
+  local target = MedUI.Mux.hosted[key] or MedUI.Mux.pending[key]
   if target then
-    removeContent(key, target)
-    if target.contentBg then target.contentBg:show() end
+    if Mux and Mux._removeContent and target._activeContent == def.contentId then
+      Mux._removeContent(target)
+    else
+      removeContent(key, target)
+      if target.contentBg then target.contentBg:show() end
+    end
   end
   MedUI.Mux.hosted[key] = nil
   MedUI.Mux.pending[key] = nil
@@ -558,7 +650,7 @@ function MedUI.Mux.status()
     cecho("\n<DeepSkyBlue>MedUI: Muxlet not detected. Install Muxlet (https://github.com/tmtocloud/Muxlet) to embed MedUI windows in panes.\n")
     return
   end
-  cecho("\n<DeepSkyBlue>MedUI: Muxlet integration active. Right-click a Muxlet pane to assign content:\n")
+  cecho("\n<DeepSkyBlue>MedUI: Muxlet integration active. Assign content from a pane's Content Library (titlebar icon or right-click menu, under 'MedUI'):\n")
   for _, key in ipairs(contentKeys) do
     local def = contentDefs[key]
     local t = MedUI.Mux.hosted[key]
@@ -567,7 +659,7 @@ function MedUI.Mux.status()
   end
   local themeNote = (Mux._activeThemeName == "medui")
     and "active"
-    or "available, switch with '<yellow>mux theme medui<DeepSkyBlue>'"
+    or "available, switch with '<yellow>medui mux theme<DeepSkyBlue>' or Muxlet Settings > Design"
   cecho("<DeepSkyBlue>  Muxlet theme '<yellow>medui<DeepSkyBlue>' (MedUI accent colors): " .. themeNote .. "\n")
 end
 
@@ -612,6 +704,12 @@ registerNamedEventHandler("MedUI", "MedMuxUninstall", "sysUninstallPackage",
     end
     for _, key in ipairs(toRemove) do MedUI.Mux.unregisterExternal(key) end
   end)
+
+-- Muxlet 2.x raises muxletReady once its whole API is loaded (on every load,
+-- including after its own self-update reinstall). Re-register then too, so
+-- MedUI never depends on its scripts happening to run after Muxlet's.
+registerNamedEventHandler("MedUI", "MedMuxletReady", "muxletReady",
+  function() MedUI.Mux.register() end)
 
 registerNamedEventHandler("MedUI", "MedMuxReady", "MedUIReady",
   function() MedUI.Mux.completePending() end)
