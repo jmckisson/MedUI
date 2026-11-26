@@ -6,10 +6,17 @@ Dialog.isOpen = false
 Dialog.rows = Dialog.rows or {}
 
 local DIALOG_WIDTH = 560
-local DIALOG_HEIGHT = 638
 local TITLE_HEIGHT = 44
 local ROW_HEIGHT = 38
 local COLUMNS_ROW_HEIGHT = 88
+local ROWS_TOP = TITLE_HEIGHT + 14
+
+-- Tall enough for every row - the option rows, the MultiPlay columns row,
+-- then theme and custom colour - with the same margin below as above
+local function dialogHeight()
+  return ROWS_TOP + #(MedUI.optionsList or {}) * ROW_HEIGHT
+    + COLUMNS_ROW_HEIGHT + 2 * ROW_HEIGHT + 14
+end
 local SIDE_PAD = 18
 
 local function panelCSS(t)
@@ -119,24 +126,6 @@ local function closeXHoverCSS()
     border: 1px solid #ffaaaa;
     border-radius: 14px;
   ]]
-end
-
-local function footerButtonCSS(t)
-  return string.format([[
-    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-      stop:0 %s, stop:1 %s);
-    border: 1px solid %s;
-    border-radius: 6px;
-  ]], t.accentMid, t.accentDark, t.accent)
-end
-
-local function footerButtonHoverCSS(t)
-  return string.format([[
-    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-      stop:0 %s, stop:1 %s);
-    border: 1px solid %s;
-    border-radius: 6px;
-  ]], t.hoverMid, t.hoverDark, t.hoverBorder)
 end
 
 local function swatchCSS(hex)
@@ -561,7 +550,8 @@ function Dialog.onTitleMove(event)
   if newX < 0 then newX = 0 end
   if newY < 0 then newY = 0 end
   if newX > sw - DIALOG_WIDTH then newX = sw - DIALOG_WIDTH end
-  if newY > sh - DIALOG_HEIGHT then newY = sh - DIALOG_HEIGHT end
+  local h = Dialog.height or dialogHeight()
+  if newY > sh - h then newY = sh - h end
   Dialog.panel:move(newX, newY)
 end
 
@@ -577,7 +567,8 @@ function Dialog.open()
 
   local sw, sh = getMainWindowSize()
   local dx = math.floor((sw - DIALOG_WIDTH) / 2)
-  local dy = math.floor((sh - DIALOG_HEIGHT) / 2)
+  Dialog.height = dialogHeight()
+  local dy = math.max(0, math.floor((sh - Dialog.height) / 2))
 
   Dialog.backdrop = Geyser.Label:new({
     name = "MedUIOptBackdrop",
@@ -590,7 +581,7 @@ function Dialog.open()
   Dialog.panel = Geyser.Label:new({
     name = "MedUIOptPanel",
     x = dx, y = dy,
-    width = DIALOG_WIDTH, height = DIALOG_HEIGHT,
+    width = DIALOG_WIDTH, height = Dialog.height,
   }, Dialog.backdrop)
   Dialog.panel:setStyleSheet(panelCSS(theme))
   Dialog.panel:setClickCallback(eatClick)
@@ -618,7 +609,7 @@ function Dialog.open()
   closeX:setOnLeave(function() closeX:setStyleSheet(closeXCSS()) end)
 
   local options = MedUI.optionsList
-  local startY = TITLE_HEIGHT + 14
+  local startY = ROWS_TOP
   local nextY = startY
   for i, option in ipairs(options) do
     local yPx = startY + ((i - 1) * ROW_HEIGHT)
@@ -631,15 +622,6 @@ function Dialog.open()
 
   Dialog.rows.theme = buildThemeRow(Dialog.panel, nextY)
   Dialog.rows.customColor = buildColorRow(Dialog.panel, nextY + ROW_HEIGHT)
-
-  local closeBtn = Geyser.Label:new({
-    name = "MedUIOptCloseBtn",
-    x = -130, y = -44,
-    width = 112, height = 32,
-  }, Dialog.panel)
-  closeBtn:echo(htmlLabel("Close", 10, "#ffffff", "center", true))
-  closeBtn:setClickCallback("MedUI.OptionsDialog.close")
-  setHoverable(closeBtn, footerButtonCSS(theme), footerButtonHoverCSS(theme))
 
   Dialog.backdrop:show()
   Dialog.isOpen = true

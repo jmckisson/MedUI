@@ -10,20 +10,38 @@ local function medieviaTabbedChat_InitMedChat()
     --cecho("\n<yellow>Found existing MedChat.AdjCont with 0 width, setting to nil and reinitializing...\n")
     MedChat.AdjCont = nil
     MedChat.EMCOConsole = nil
+    if MedUI.Layout then MedUI.Layout.forget("chat") end
   end
 
-  MedChat.AdjCont = MedChat.AdjCont or Adjustable.Container:new({
-    name = "Medievia Chat",
-    x = "-30.303%", y = "50%",  -- compensate for the border being width/3.3
-    width = "30.303%",
-    height = "50%",
-    lockStyle = "border",
-    adjLabelstyle = MedUI.themedAdjLabelStyle(),
-    autoLoad = true,
-    autoSave = true,
-  })
+  -- Classic (free-standing) chat container. In the docked layout
+  -- (MedUI.Layout, Mudlet 5.0+) chat lives in a dock section instead and this
+  -- is only built if the user switches back to classic.
+  local function buildClassicChat()
+    local cont = Adjustable.Container:new({
+      name = "Medievia Chat",
+      x = "-30.303%", y = "50%",  -- compensate for the border being width/3.3
+      width = "30.303%",
+      height = "50%",
+      lockStyle = "border",
+      adjLabelstyle = MedUI.themedAdjLabelStyle(),
+      autoLoad = true,
+      autoSave = true,
+    })
+    cont:setTitle("Medievia Chat")
+    cont:connectToBorder("right")
+    -- Respect the autoloaded hidden state: if the user closed the chat AdjCont
+    -- via its X button last session, leave it closed (use `medui showall` to
+    -- bring it back). The AdjCont is shown by default for fresh installs.
+    if not cont.hidden then
+      cont:show()
+    end
+    MedUI.applyMedUILockStyle(cont)
+    if MedUI.persistOnClose then MedUI.persistOnClose(cont) end
+    return cont
+  end
 
-  MedChat.AdjCont:setTitle("Medievia Chat")
+  MedUI.Layout.register("chat", buildClassicChat)
+  MedChat.AdjCont = MedChat.AdjCont or MedUI.Layout.homeFor("chat")
 
   MedChat.EMCOConsole = MedChat.EMCOConsole or EMCO:new({
     name = "MedChat",
@@ -46,16 +64,6 @@ local function medieviaTabbedChat_InitMedChat()
     fontSize=tonumber(MedUI.options.chatFontSize) or 8,
     inactiveTabCSS = istylesheet,
   }, MedChat.AdjCont)
-
-  MedChat.AdjCont:connectToBorder("right")
-  -- Respect the autoloaded hidden state: if the user closed the chat AdjCont
-  -- via its X button last session, leave it closed (use `medui showall` to
-  -- bring it back). The AdjCont is shown by default for fresh installs.
-  if not MedChat.AdjCont.hidden then
-    MedChat.AdjCont:show()
-  end
-  MedUI.applyMedUILockStyle(MedChat.AdjCont)
-  if MedUI and MedUI.persistOnClose then MedUI.persistOnClose(MedChat.AdjCont) end
 
   -- Initialize MMCP tab if our client supports MMCP (MudMaster Chat Protocol)
   if mudlet.supports.mmcp or chatCall then

@@ -21,14 +21,12 @@ MedUI.Mux.hosted = MedUI.Mux.hosted or {}   -- key -> Muxlet target currently ho
 MedUI.Mux.pending = MedUI.Mux.pending or {} -- key -> target waiting on MedUI initialization
 MedUI.Mux.external = MedUI.Mux.external or {} -- key -> owning package name (surfaces registered by other packages)
 
--- Re-establish the right border after a surface returns home. Mirrors the
--- check MedUI.showAll uses: only when both map and chat are visible floats.
+-- Re-lay the dock (docked layout) and re-establish the right border after a
+-- surface leaves or returns home. Classic keeps the w/3.3 border only when
+-- both map and chat are visible floats; see MedUI.Layout.updateRightBorder.
 local function updateRightBorder()
-  if MedUI.MedMap and MedChat and MedUI.MedMap.AdjCont and MedChat.AdjCont
-     and not MedUI.MedMap.AdjCont.hidden and not MedChat.AdjCont.hidden then
-    local w, _ = getMainWindowSize()
-    setBorderRight(w/3.3)
-  end
+  if MedUI.refreshLayout then MedUI.refreshLayout() end
+  if MedUI.updateRightBorder then MedUI.updateRightBorder() end
 end
 
 local function fillTarget(widgets)
@@ -98,6 +96,8 @@ local function detachAdjCont(home)
   if not home then return end
   home:hide()
   home:adjustBorder()
+  -- a dock section leaving gives its share of the dock to the others
+  if MedUI.refreshLayout then MedUI.refreshLayout() end
 end
 
 -- Move widgets back into the AdjCont's Inside container (where children
@@ -107,6 +107,9 @@ local function restoreToAdjCont(home, widgets)
   if not home or not home.Inside then return end
   for _, w in ipairs(widgets) do
     w:changeContainer(home.Inside)
+    -- home may be newer than the widget (the layout mode was switched while
+    -- it was embedded), which would leave its background label on top
+    if w.raiseAll then w:raiseAll() end
   end
   fillTarget(widgets)
   if not (MedUI.options and MedUI.options.uiHidden) then
@@ -202,13 +205,24 @@ local contentDefs = {
   },
 }
 
+-- Where a surface lives when it isn't in a pane. An external surface that is
+-- also handed to the MedUI dock (MedUI.Layout.registerExternal, same key)
+-- lives in its dock section while the docked layout is on, not in its own
+-- package's (then hidden) container. Built-in defs have no key; their home()
+-- already follows the layout mode.
+local function homeOf(def)
+  local docked = def.key and MedUI.Layout and MedUI.Layout.externalHome
+    and MedUI.Layout.externalHome(def.key)
+  return docked or def.home()
+end
+
 -- Fill in the default AdjCont-backed behavior for defs without custom hooks.
 -- Shared by the built-ins below and by externally registered surfaces.
 local function applyDefDefaults(def)
   def.layout = def.layout or function() fillTarget(def.widgets()) end
-  def.afterDetach = def.afterDetach or function() detachAdjCont(def.home()) end
+  def.afterDetach = def.afterDetach or function() detachAdjCont(homeOf(def)) end
   def.restore = def.restore or function()
-    restoreToAdjCont(def.home(), def.widgets())
+    restoreToAdjCont(homeOf(def), def.widgets())
     updateRightBorder()
   end
 end

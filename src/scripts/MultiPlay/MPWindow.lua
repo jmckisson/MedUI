@@ -23,14 +23,25 @@ end
 -- before resetProfile) before any luaL_ref runs for our new callbacks.
 -- not needed after PTB fix
 --tempTimer(0, function()
-    -- Adjustable container for the whole window
-    MPWindow.window = MPWindow.window or Adjustable.Container:new({
-        name = "MultiPlay Stats",
-    })
+    -- Classic (free-standing) container for the whole window. In the docked
+    -- layout (MedUI.Layout, Mudlet 5.0+) the window lives in a dock section
+    -- instead and this is only built if the user switches back to classic.
+    local function buildClassicMPWindow()
+        local win = Adjustable.Container:new({
+            name = "MultiPlay Stats",
+        })
+        win:setTitle("MultiPlay Stats")
+        if MedUI and MedUI.persistOnClose then MedUI.persistOnClose(win) end
+        if MedUI and MedUI.applyMedUILockStyle then MedUI.applyMedUILockStyle(win) end
+        return win
+    end
 
-    MPWindow.window:setTitle("MultiPlay Stats")
-    if MedUI and MedUI.persistOnClose then MedUI.persistOnClose(MPWindow.window) end
-    if MedUI and MedUI.applyMedUILockStyle then MedUI.applyMedUILockStyle(MPWindow.window) end
+    if MedUI and MedUI.Layout and MedUI.Layout.register then
+        MedUI.Layout.register("multiplay", buildClassicMPWindow)
+        MPWindow.window = MPWindow.window or MedUI.Layout.homeFor("multiplay")
+    else
+        MPWindow.window = MPWindow.window or buildClassicMPWindow()
+    end
 
     -- Text mode console
     MPWindow.console = MPWindow.console or Geyser.MiniConsole:new({

@@ -270,7 +270,13 @@ function MedUI.tunePaddingAll(top, side)
     if t.adj then
       if top  then t.adj.topPad  = top  end
       if side then t.adj.sidePad = side end
-      t.adj:lockContainer("medui")
+      -- Dock sections must stay unlocked (a locked container can't be
+      -- dragged); their patched unlockContainer re-applies the pads.
+      if MedUI.Layout and MedUI.Layout.isSection(t.adj) then
+        t.adj:unlockContainer()
+      else
+        t.adj:lockContainer("medui")
+      end
     end
   end
   cecho(string.format("\n<cyan>MedUI padding: top=%s side=%s\n",
@@ -287,6 +293,20 @@ MedUI._lastAppliedAccent = nil
 -- management for the floating layout must be skipped while embedded.
 function MedUI.muxHosted(key)
   return MedUI.Mux ~= nil and MedUI.Mux.hosted ~= nil and MedUI.Mux.hosted[key] ~= nil
+end
+
+-- Right-border and dock upkeep live in Layout.lua (loaded after this script);
+-- these wrappers keep call sites safe if an event arrives before it loads.
+function MedUI.updateRightBorder()
+  if MedUI.Layout and MedUI.Layout.updateRightBorder then
+    MedUI.Layout.updateRightBorder()
+  end
+end
+
+function MedUI.refreshLayout()
+  if MedUI.Layout and MedUI.Layout.refresh then
+    MedUI.Layout.refresh()
+  end
 end
 
 -- Hides or restores every MedUI surface (map, chat, gauges, buffs, MultiPlay
@@ -343,17 +363,16 @@ function MedUI.applyUIVisibility()
     setBorderRight(0)
     setBorderBottom(0)
   else
-    if MedUI.MedMap and MedChat and MedUI.MedMap.AdjCont and MedChat.AdjCont
-       and not MedUI.MedMap.AdjCont["hidden"] and not MedChat.AdjCont["hidden"] then
-      local w, _ = getMainWindowSize()
-      setBorderRight(w/3.3)
-    end
+    MedUI.updateRightBorder()
     if MedUI.options.enableGauges and MedBuffsNBars.Bottom and MedBuffsNBars.BuffBox
        and not MedUI.muxHosted("gauges") then
       local totalHeight = math.ceil(tonumber(MedBuffsNBars.BuffBox:get_height()) + tonumber(MedBuffsNBars.Bottom:get_height()))
       setBorderBottom(totalHeight)
     end
   end
+
+  -- In dock mode this shows/hides the dock and its sections to match.
+  MedUI.refreshLayout()
 end
 
 function MedUI.hideUI()
@@ -420,6 +439,10 @@ function MedUI.showAll()
   if MedUI.options.enableMultiPlay and not MedUI.muxHosted("multiplay") then
     MedUI.forceShowAdjContainer(MPWindow and MPWindow.window)
   end
+  -- other packages' windows in the dock (e.g. MMCP Chat)
+  if MedUI.Layout and MedUI.Layout.forceShowExternals then
+    MedUI.Layout.forceShowExternals()
+  end
 
   -- If the global UI was hidden (via `medui hide`), clear that too so the
   -- gauges/buffs and borders come back. applyUIVisibility handles the borders
@@ -430,12 +453,10 @@ function MedUI.showAll()
     MedUI.applyUIVisibility()
     MedUI.saveOptions(true)
   else
-    -- Re-establish the right border now that map/chat are visible again.
-    if MedUI.MedMap and MedChat and MedUI.MedMap.AdjCont and MedChat.AdjCont
-       and not MedUI.MedMap.AdjCont.hidden and not MedChat.AdjCont.hidden then
-      local w, _ = getMainWindowSize()
-      setBorderRight(w/3.3)
-    end
+    -- Re-lay the dock (dock mode) and re-establish the right border now that
+    -- map/chat are visible again.
+    MedUI.refreshLayout()
+    MedUI.updateRightBorder()
   end
 
   cecho("\n<DeepSkyBlue>MedUI: all panels restored.\n")
@@ -448,6 +469,13 @@ function MedUI.applyThemeToAllAdjContainers(force)
   if MedUI.MedMap and MedUI.MedMap.AdjCont then MedUI.applyThemeToAdjContainer(MedUI.MedMap.AdjCont) end
   if MedChat and MedChat.AdjCont then MedUI.applyThemeToAdjContainer(MedChat.AdjCont) end
   if MPWindow and MPWindow.window then MedUI.applyThemeToAdjContainer(MPWindow.window) end
+  -- Also the dock and the containers of the inactive layout, so a mode switch
+  -- doesn't bring back a stale accent.
+  if MedUI.Layout and MedUI.Layout.allContainers then
+    for _, cont in ipairs(MedUI.Layout.allContainers()) do
+      MedUI.applyThemeToAdjContainer(cont)
+    end
+  end
   if MedUI.Mux and MedUI.Mux.syncTheme then MedUI.Mux.syncTheme() end
 end
 
@@ -492,6 +520,16 @@ MedUI.optionsList = {
       end
     end,
     helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui mapautofit<white>' to toggle"},
+  -- Applied by MedUI.Layout.sync() at the end of reconfigure(), which both
+  -- MedUI.config() and the options dialog run after onChange.
+  {key = "useDock",          label = "Docked Layout (5.0+)",   type = "toggle",
+    onChange = function()
+      if MedUI.options.useDock and not (MedUI.Layout and MedUI.Layout.supported()) then
+        MedUI.options.useDock = false
+        cecho("\n<red>MedUI: the docked layout needs Mudlet 5.0 or later.\n")
+      end
+    end,
+    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui dock<white>' to toggle"},
 }
 
 MedUI.buffIconTable = {
@@ -572,9 +610,12 @@ function MedUI.MedMap.fitMapFont()
   map.Console:setFontSize(best)
 end
 
--- Re-fit the last captured map when the user resizes the map container.
+-- Re-fit the last captured map when the user resizes the map container
+-- (classic or dock section) or the dock that holds it.
 function MedUI.MedMap.onContainerResize(_, containerName)
-  if containerName == "Medievia Map" then
+  local cont = MedUI.MedMap.AdjCont
+  if (cont and containerName == cont.name)
+     or (MedUI.Layout and containerName == MedUI.Layout.dockName) then
     MedUI.MedMap.fitMapFont()
   end
 end
@@ -760,21 +801,39 @@ function MedUI.InitUI()
   if MedUI.MedMap.AdjCont and MedUI.MedMap.AdjCont:get_width() == 0 then
     MedUI.MedMap.AdjCont = nil
     MedUI.MedMap.Console = nil
+    if MedUI.Layout then MedUI.Layout.forget("map") end
+  end
+
+  -- Classic (free-standing) map container. In the docked layout
+  -- (MedUI.Layout, Mudlet 5.0+) the map lives in a dock section instead and
+  -- this is only built if the user switches back to classic.
+  local function buildClassicMap()
+    local cont = Adjustable.Container:new({
+      name = "Medievia Map",
+      x = "-30.303%", y = 0,
+      width = "30.303%",
+      height = "50%",
+      lockStyle = "border",
+      adjLabelstyle = MedUI.themedAdjLabelStyle(),
+      autoLoad = true,
+      autoSave = true
+    })
+    cont:setTitle("Medievia Map")
+    cont:connectToBorder("right")
+    -- Respect the autoloaded hidden state: if the user closed the map AdjCont
+    -- via its X button last session, leave it closed (use `medui showall` to
+    -- bring it back). The AdjCont is shown by default for fresh installs.
+    if not cont.hidden then
+      cont:show()
+    end
+    MedUI.applyMedUILockStyle(cont)
+    MedUI.persistOnClose(cont)
+    return cont
   end
 
   -- Mapper container
-  MedUI.MedMap.AdjCont = Adjustable.Container:new({
-    name = "Medievia Map",
-    x = "-30.303%", y = 0,
-    width = "30.303%",
-    height = "50%",
-    lockStyle = "border",
-    adjLabelstyle = MedUI.themedAdjLabelStyle(),
-    autoLoad = true,
-    autoSave = true
-  })
-
-  MedUI.MedMap.AdjCont:setTitle("Medievia Map")
+  MedUI.Layout.register("map", buildClassicMap)
+  MedUI.MedMap.AdjCont = MedUI.Layout.homeFor("map")
 
   MedUI.MedMap.Console = Geyser.MiniConsole:new({
     name="MapConsole",
@@ -788,15 +847,6 @@ function MedUI.InitUI()
   }, MedUI.MedMap.AdjCont)
 
   MedUI.MedMap.Console:setFont("Medievia Mudlet Sans Mono")
-  MedUI.MedMap.AdjCont:connectToBorder("right")
-  -- Respect the autoloaded hidden state: if the user closed the map AdjCont
-  -- via its X button last session, leave it closed (use `medui showall` to
-  -- bring it back). The AdjCont is shown by default for fresh installs.
-  if not MedUI.MedMap.AdjCont.hidden then
-    MedUI.MedMap.AdjCont:show()
-  end
-  MedUI.applyMedUILockStyle(MedUI.MedMap.AdjCont)
-  MedUI.persistOnClose(MedUI.MedMap.AdjCont)
 
   -- Gauge and Buffs containers
   MedBuffsNBars.Bottom = Geyser.Label:new({
@@ -1132,7 +1182,7 @@ function MedUI.config(arg)
   -- `medui hide` / `medui show` / `medui showall` have dedicated aliases;
   -- suppress the catch-all options dump so the only output is the action's
   -- own confirmation.
-  if arg == "hide" or arg == "show" or arg == "showall" or arg == "mux" then return end
+  if arg == "hide" or arg == "show" or arg == "showall" or arg == "mux" or arg == "redock" or arg == "dock reset" then return end
 
   -- `medui help` is handled by its dedicated alias.
   if arg == "help" then return end
@@ -1247,6 +1297,9 @@ function MedUI.help()
       {"medui mp",                  "Toggle the MultiPlay module"},
       {"medui mpgauges",            "Toggle MultiPlay gauge display mode"},
       {"medui autotheme",           "Toggle auto-detecting theme from class"},
+      {"medui dock",                "Toggle the docked layout (Mudlet 5.0+)"},
+      {"medui redock",              "Put windows dragged out of the dock back in"},
+      {"medui dock reset",          "Default dock width and window heights"},
       {"medui mux",                 "Show Muxlet integration status (embed windows in panes)"},
       {"medui mux theme",           "Switch Muxlet to the MedUI-colored 'medui' theme"},
     }},
@@ -1306,11 +1359,7 @@ function MedUI.setMudletOptions()
     setServerEncoding("MEDIEVIA")
     setConfig("controlCharacterHandling", "oem")
 
-    if MedUI.MedMap and MedChat and MedUI.MedMap.AdjCont and MedChat.AdjCont
-      and not MedUI.MedMap.AdjCont["hidden"] and not MedChat.AdjCont["hidden"] then
-      local w,h = getMainWindowSize()
-      setBorderRight(w/3.3)
-    end
+    MedUI.updateRightBorder()
 
     -- Disable the generic_mapper "English Exits Trigger" to allow the Medievia mapper to function properly
     disableTrigger("English Exits Trigger")
@@ -1347,6 +1396,12 @@ function MedUI.reconfigure()
     end
 
     MedUI.applyThemeToAllAdjContainers()
+
+    -- Classic vs docked layout (options.useDock); moves the windows across if
+    -- the mode changed, otherwise just re-lays the dock.
+    if MedUI.Layout and MedUI.Layout.sync then
+      MedUI.Layout.sync()
+    end
 
     -- Re-assert hidden state last so it overrides the show()/border calls above.
     -- Skipped when not hidden; reconfigure already left everything visible.
@@ -1385,6 +1440,14 @@ function MedUI.loadOptions()
   if MedUI.options.mpSortDir == nil then MedUI.options.mpSortDir = "asc" end
   if MedUI.options.mpSortByPercent == nil then MedUI.options.mpSortByPercent = false end
   if MedUI.options.mapAutoFit == nil then MedUI.options.mapAutoFit = true end
+  if MedUI.options.useDock == nil then
+    -- on by default only where it can work, so the options page doesn't
+    -- show it on under a Mudlet that is stuck with the classic layout
+    MedUI.options.useDock = MedUI.Layout ~= nil and MedUI.Layout.supported() or false
+  end
+  -- From here MedUI.Layout reads useDock from MedUI.options rather than
+  -- peeking at the saved file.
+  MedUI._optionsLoaded = true
   MedUI.options.mpHiddenColumns = MedUI.options.mpHiddenColumns or {}
   MedUI.options.mpHiddenPlayers = MedUI.options.mpHiddenPlayers or {}
 
@@ -1420,12 +1483,10 @@ function MedUI.eventHandler(event, ...)
     if event == "sysWindowResizeEvent" then
         local x, y, windowName = arg[1], arg[2], arg[3]
 
-        -- MedChat may not be loaded yet, so check for it, MedUI.MedMap is loaded at the top of this file
-        if windowName == "main" and MedUI.MedMap and MedUI.MedMap.AdjCont and MedChat and MedChat.AdjCont then
-          if not MedUI.MedMap.AdjCont["hidden"] and not MedChat.AdjCont["hidden"] then
-            local w,h = getMainWindowSize()
-            setBorderRight(w/3.3)
-          end
+        -- Classic: keep the w/3.3 border while map and chat are open.
+        -- Docked: Adjustable keeps the attached dock's border itself.
+        if windowName == "main" then
+          MedUI.updateRightBorder()
         end
 
         -- The map container is sized in percentages, so a main window resize
@@ -1473,13 +1534,18 @@ function MedUI.eventHandler(event, ...)
       stopNamedEventHandler("MedUI", "MedBuffsAdd")
       stopNamedEventHandler("MedUI", "MedBuffsRemove")
       stopNamedEventHandler("MedUI", "MedBuffsList")
+      stopNamedEventHandler("MedUI", "MedDockDrop")
+      stopNamedEventHandler("MedUI", "MedDockPkgUninstall")
+      -- MedUI.Layout owns every map/chat/MultiPlay container (classic ones,
+      -- dock sections - dragged out or not - and the dock itself).
+      local layoutDeleted = MedUI.Layout and MedUI.Layout.deleteAll and MedUI.Layout.deleteAll()
       if MedChat and MedChat.AdjCont then
-        MedChat.AdjCont:delete()
+        if not layoutDeleted then MedChat.AdjCont:delete() end
         MedChat.AdjCont = nil
         MedChat.EMCOConsole = nil
       end
       if MedUI.MedMap and MedUI.MedMap.AdjCont then
-        MedUI.MedMap.AdjCont:delete()
+        if not layoutDeleted then MedUI.MedMap.AdjCont:delete() end
         MedUI.MedMap.AdjCont = nil
         MedUI.MedMap.Console = nil
       end
@@ -1503,7 +1569,7 @@ function MedUI.eventHandler(event, ...)
           killTimer(MPWindow.pendingUpdateTimer)
           MPWindow.pendingUpdateTimer = nil
         end
-        MPWindow.window:delete()
+        if MPWindow.window and not layoutDeleted then MPWindow.window:delete() end
         MPWindow.window = nil
         MPWindow.console = nil
         MPWindow.gaugeContainer = nil
@@ -1549,6 +1615,9 @@ MedUI.configAliases = {
   tempAlias("^medui autotheme$", [[MedUI.config("8")]]),
   tempAlias("^medui sortPct$", [[MedUI.config("9")]]),
   tempAlias("^medui mapautofit$", [[MedUI.config("10")]]),
+  tempAlias("^medui dock$", [[MedUI.config("11")]]),
+  tempAlias("^medui redock$", [[if MedUI.Layout then MedUI.Layout.redockAll() end]]),
+  tempAlias("^medui dock reset$", [[if MedUI.Layout then MedUI.Layout.resetSizes() end]]),
   tempAlias("^medui hide$", [[MedUI.hideUI()]]),
   tempAlias("^medui show$", [[MedUI.showUI()]]),
   tempAlias("^medui showall$", [[MedUI.showAll()]]),

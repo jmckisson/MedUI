@@ -10,6 +10,11 @@
               "isFolder": "no"
        },
        {
+              "name": "Layout",
+              "isActive": "yes",
+              "isFolder": "no"
+       },
+       {
               "name": "MedChat",
               "isActive": "yes",
               "isFolder": "no"
