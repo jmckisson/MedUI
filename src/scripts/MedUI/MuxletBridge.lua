@@ -155,35 +155,13 @@ local contentDefs = {
     name = "Gauges & Buffs",
     description = "HP/Mana/MV/BR gauges and active buff icons",
     ready = function()
-      return (MedBuffsNBars and MedBuffsNBars.Bottom and MedBuffsNBars.BuffBox) and true or false
+      return (MedUI.Gauges and MedUI.Gauges.panel) and true or false
     end,
-    widgets = function() return {MedBuffsNBars.BuffBox, MedBuffsNBars.Bottom} end,
-    -- Buff icons across the top (30px icons at y=5px need 40px), gauges fill
-    -- the rest of the pane.
-    layout = function()
-      MedBuffsNBars.BuffBox:move(0, 0)
-      MedBuffsNBars.BuffBox:resize("100%", "40px")
-      MedBuffsNBars.Bottom:move(0, "40px")
-      MedBuffsNBars.Bottom:resize("100%", "-1px")
-    end,
-    afterDetach = function()
-      -- The bottom screen border existed only to make room for the gauges.
-      setBorderBottom(MedUI.oldBorderBottom or 0)
-    end,
-    restore = function()
-      MedBuffsNBars.BuffBox:changeContainer("main")
-      MedBuffsNBars.Bottom:changeContainer("main")
-      -- Original floating geometry from MedUI.InitUI.
-      MedBuffsNBars.Bottom:move(20, "-6%")
-      MedBuffsNBars.Bottom:resize("50%", "6%")
-      local bottomBoxHeight = MedBuffsNBars.Bottom:get_height()
-      MedBuffsNBars.BuffBox:resize("25%", "35px")
-      MedBuffsNBars.BuffBox:move("1%", -bottomBoxHeight - 35)
-      if MedUI.options and MedUI.options.enableGauges and not MedUI.options.uiHidden then
-        local totalHeight = math.ceil(tonumber(MedBuffsNBars.BuffBox:get_height()) + tonumber(MedBuffsNBars.Bottom:get_height()))
-        setBorderBottom(totalHeight)
-      end
-    end,
+    -- One panel that lays itself out to whatever size the pane is
+    -- (Gauges.lua), so the default layout (fill the pane) is all it needs.
+    widgets = function() return {MedUI.Gauges.panel} end,
+    afterDetach = function() MedUI.Gauges.onMuxDetach() end,
+    restore = function() MedUI.Gauges.onMuxRestore() end,
   },
 
   multiplay = {

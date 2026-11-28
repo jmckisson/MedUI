@@ -307,6 +307,9 @@ function MedUI.refreshLayout()
   if MedUI.Layout and MedUI.Layout.refresh then
     MedUI.Layout.refresh()
   end
+  if MedUI.Gauges and MedUI.Gauges.refresh then
+    MedUI.Gauges.refresh()
+  end
 end
 
 -- Hides or restores every MedUI surface (map, chat, gauges, buffs, MultiPlay
@@ -333,20 +336,12 @@ function MedUI.applyUIVisibility()
     if hidden then MedChat.AdjCont:hide(true) else MedChat.AdjCont:show(true) end
   end
 
-  if MedBuffsNBars.Bottom then
-    if hidden then
-      MedBuffsNBars.Bottom:hide()
-    elseif MedUI.options.enableGauges then
-      MedBuffsNBars.Bottom:show()
-    end
-  end
-
-  if MedBuffsNBars.BuffBox then
+  -- Gauges & buffs (Gauges.lua works out shown/hidden and the bottom border)
+  if MedUI.Gauges and MedUI.Gauges.refresh then
+    MedUI.Gauges.refresh()
     if hidden then
       MedUI.clearAffects()
-      MedBuffsNBars.BuffBox:hide()
     elseif MedUI.options.enableGauges then
-      MedBuffsNBars.BuffBox:show()
       MedUI.updateAffects()
     end
   end
@@ -364,11 +359,6 @@ function MedUI.applyUIVisibility()
     setBorderBottom(0)
   else
     MedUI.updateRightBorder()
-    if MedUI.options.enableGauges and MedBuffsNBars.Bottom and MedBuffsNBars.BuffBox
-       and not MedUI.muxHosted("gauges") then
-      local totalHeight = math.ceil(tonumber(MedBuffsNBars.BuffBox:get_height()) + tonumber(MedBuffsNBars.Bottom:get_height()))
-      setBorderBottom(totalHeight)
-    end
   end
 
   -- In dock mode this shows/hides the dock and its sections to match.
@@ -479,6 +469,11 @@ function MedUI.applyThemeToAllAdjContainers(force)
       MedUI.applyThemeToAdjContainer(cont)
     end
   end
+  if MedUI.Gauges and MedUI.Gauges.allContainers then
+    for _, cont in ipairs(MedUI.Gauges.allContainers()) do
+      MedUI.applyThemeToAdjContainer(cont)
+    end
+  end
   if MedUI.Mux and MedUI.Mux.syncTheme then MedUI.Mux.syncTheme() end
 end
 
@@ -533,6 +528,14 @@ MedUI.optionsList = {
       end
     end,
     helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui dock<white>' to toggle"},
+  -- Applied by MedUI.Gauges.syncPlacement() at the end of Layout.sync()
+  {key = "gaugesInDock",     label = "Gauges in Dock",         type = "toggle",
+    onChange = function()
+      if MedUI.options.gaugesInDock and not (MedUI.Layout and MedUI.Layout.supported() and MedUI.options.useDock) then
+        cecho("\n<DeepSkyBlue>MedUI: the gauges go in the dock once the docked layout is on (<yellow>medui dock<DeepSkyBlue>); until then they stay at the bottom.\n")
+      end
+    end,
+    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui gaugedock<white>' to toggle"},
 }
 
 MedUI.buffIconTable = {
@@ -685,120 +688,27 @@ end
 ---------------------------------------------------------------------------------
 MedBuffsNBars = MedBuffsNBars or {}
 
-local function makeGradientCSS(color)
-  local gradMin
-  local gradMax
-  if color == "blue" then
-      gradMax = "#0047b3"
-      gradMin = "#b3d1ff"
-    elseif color == "green" then
-      gradMax = "#98f041"
-      gradMin = "#66cc00"
-    elseif color == "yellow" then
-      gradMax = "#ffff00"
-      gradMin = "#ffff66"
-    elseif color == "red" then
-      gradMax = "#ff0000"
-      gradMin = "#ff9999"
-    end
-
-  if not gradMax or not gradMin then
-    display("Failed to make gradiant for color: " .. color)
-  end
-
-  return string.format([[
-    background-color: QLinearGradient( x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 %s, stop: 1 %s);
-    border-style: solid;
-    border-color: white;
-    border-width: 1px;
-    border-radius: 5px;
-    margin: 5px;
-  ]], gradMax, gradMin)
-end
-
-local gaugeHeight = "90%"
-local iconSize = "25px"
-
-local function makeGaugeBox(iconFile, gaugeColor, labelText, containerName, x, y, column)
-  -- Container for icon, text, gauge
-  MedBuffsNBars[containerName] = Geyser.Container:new({
-    name = containerName..".Footer",
-    x = x, y = y,
-    width = "20%",
-  }, column)
-
-  local icon = Geyser.Label:new({
-    name = labelText.."_icon",
-    x = "0px", y = "3px",
-    width = iconSize, height = iconSize,
-    color = "black",
-  }, MedBuffsNBars[containerName])
-
-  icon:setStyleSheet(string.format("border-image:url(%s);",
-    getMudletHomeDir()..MedUI.iconLocation.."/icons/"..iconFile))
-
-  local label = Geyser.Label:new({
-    name = labelText.."_label",
-    x = "5%", y = "7%",
-    width = "10%", height = "25px",
-    color = "black",
-  }, MedBuffsNBars[containerName])
-  label:echo("<center><p style='font-size:18px; color = white'><b>???<b></p></center>")
-
-  local gauge = Geyser.Gauge:new({
-    name = labelText.."_gauge",
-    x = "15%", y = "0px",
-    height = gaugeHeight,
-    width = "70%",
-  }, MedBuffsNBars[containerName])
-
-  gauge.front:setStyleSheet(makeGradientCSS(gaugeColor))
-  gauge.back:setStyleSheet([[
-    background-color: QLinearGradient( x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #666666, stop: 1 #cccccc);
-    border-style: solid;
-    border-color: white;
-    border-width: 1px;
-    border-radius: 5px;
-    margin: 5px;
-  ]])
-  gauge:setValue(math.random(100),100)
-  gauge.front:echo([[<font color="black">]]..labelText..[[</font>]])
-
-  MedBuffsNBars.gauges = MedBuffsNBars.gauges or {}
-  MedBuffsNBars.gauges[labelText] = {}
-  MedBuffsNBars.gauges[labelText].label = label
-  MedBuffsNBars.gauges[labelText].gauge = gauge
-
-  return MedBuffsNBars[containerName]
-end
-
+-- The gauges and buff icons are built and laid out by Gauges.lua
 function MedUI.createGauges()
-
-  -- Don't re-init
-  if MedBuffsNBars.HPBox then
-    return
-  end
-
-  --*** HP Gauge ***--
-  MedBuffsNBars.HPBox = makeGaugeBox("hp.png", "red", "HP", "HPBox", 0, 0, MedBuffsNBars.LeftColumn)
-
-  --***Mana Gauge***--
-  MedBuffsNBars.ManaBox = makeGaugeBox("mana.png", "blue", "MP", "ManaBox", 0, 0, MedBuffsNBars.LeftColumn)
-
-  --***MV Gauge***--
-  MedBuffsNBars.MVBox = makeGaugeBox("mv.png", "yellow", "MV", "MVBox",  0, 0, MedBuffsNBars.RightColumn)
-
-  --***Breath***--
-  MedBuffsNBars.BRBox = makeGaugeBox("breath.png", "green", "BR", "BRBox", 0, "50%", MedBuffsNBars.RightColumn)
-
+  if MedUI.Gauges and MedUI.Gauges.build then MedUI.Gauges.build() end
 end
 
 function MedUI.InitUI()
 
   -- Don't re-init if already done
-  if MedBuffsNBars.Bottom then
+  if MedBuffsNBars.Panel then
     return
   end
+
+  -- Gauges from a MedUI before Gauges.lua (a script saved over a running
+  -- older version); the panel replaces them
+  for _, old in ipairs({"Bottom", "BuffBox"}) do
+    if MedBuffsNBars[old] then
+      pcall(MedBuffsNBars[old].delete, MedBuffsNBars[old])
+      MedBuffsNBars[old] = nil
+    end
+  end
+  for _, v in pairs(MedUI.buffIconTable) do v.label = nil end
 
   -- nullify the map window if it it somehow loaded with a 0 width
   if MedUI.MedMap.AdjCont and MedUI.MedMap.AdjCont:get_width() == 0 then
@@ -851,37 +761,8 @@ function MedUI.InitUI()
 
   MedUI.MedMap.Console:setFont("Medievia Mudlet Sans Mono")
 
-  -- Gauge and Buffs containers
-  MedBuffsNBars.Bottom = Geyser.Label:new({
-    name = "MedBuffsNBars.Bottom",
-    x = "20", y = "-6%",
-    width = "50%",
-    height = "6%",
-  })
-  MedBuffsNBars.Bottom:setStyleSheet("background-color: black;")
-
-  MedBuffsNBars.Footer = Geyser.HBox:new({
-    name = "MedBuffsNBars.Footer",
-    x = 0, y = 0,
-    width = "100%",
-    height = "100%",
-  },MedBuffsNBars.Bottom)
-
-  MedBuffsNBars.LeftColumn = Geyser.VBox:new({
-    name = "MedBuffsNBars.LeftColumn",
-  },MedBuffsNBars.Footer)
-
-  MedBuffsNBars.RightColumn = Geyser.VBox:new({
-    name = "MedBuffsNBars.RightColumn",
-  },MedBuffsNBars.Footer)
-
-  local bottomBoxHeight = MedBuffsNBars.Bottom:get_height()
-
-  MedBuffsNBars.BuffBox = Geyser.Container:new({
-    name = "playerBuffs",
-    x= "1%", y=-bottomBoxHeight - 35,
-    width = "25%", height="35",
-  })
+  -- Gauges and buff icons (Gauges.lua): one panel, in the bottom strip
+  MedUI.Gauges.build()
 
   MedUI.initAffects() --SpellEffects
 end
@@ -899,50 +780,32 @@ end
 
 --All icons must be enabled by default, then we can show and hide
 function MedUI.initAffects()
-
-  local counter = 0
   MedBuffsNBars.sortedBuffTable = MedUI.sortedBuffsTable()
+  local panel = MedBuffsNBars.Panel
+  if not panel then return end
 
-  for k, v in pairs(MedBuffsNBars.sortedBuffTable) do
-
-    MedBuffsNBars.dynamic_x_int = 5 + (28*counter)
-    MedBuffsNBars.dynamic_x_str = tostring(MedBuffsNBars.dynamic_x_int).."px"
+  for _, v in ipairs(MedBuffsNBars.sortedBuffTable) do
     if not v.label then
+      -- placed and sized by the panel's layout (Gauges.lua)
       v.label = Geyser.Label:new({
         name = v.labelName,
-        x = MedBuffsNBars.dynamic_x_str, y = "5px",
+        x = 0, y = 0,
         width = "30px", height = "30px",
-      }, MedBuffsNBars.BuffBox)
+      }, panel)
       local medPicImageLoc = getMudletHomeDir() .. MedUI.iconLocation .. v.icon
       v.label:setStyleSheet([[
         border-image:url(]]..medPicImageLoc..[[);
       ]])
+      v.label:hide()
     end
-    --echo(v.icon.."::"..tostring(v.active).."::"..v.labelName.."::"..v.buffType..'\n')
-    counter=counter + 1
   end
-  --echo(counter..'\n')
 end
 
---Does the actual work of checking the table for each buff and positioning it
+--Shows the active buffs, where the panel's layout puts them
 function MedUI.buildAffects()
-  --med_showBuffTable()
-
-  local counter = 0
-
-  local sortedBuffTable = MedBuffsNBars.sortedBuffTable or MedUI.sortedBuffsTable()
-  for k, v in pairs(sortedBuffTable) do
-    --echo('\n'..v.icon.."::"..tostring(v.active).."::"..v.labelName.."::"..v.buffType..'\n')
-    MedBuffsNBars.dynamic_x_int = 5 + (28*counter)
-    MedBuffsNBars.dynamic_x_str = tostring(MedBuffsNBars.dynamic_x_int).."px"
-    if v.active then
-      --echo("\nTEST"..v.icon.."\n")
-      v.label:move(MedBuffsNBars.dynamic_x_int, 5)
-      v.label:show()
-      counter = counter + 1
-    end
+  if MedUI.Gauges and MedUI.Gauges.placeBuffs then
+    MedUI.Gauges.placeBuffs()
   end
-
 end
 
 --Used to hide all of the buffs before an update
@@ -970,19 +833,12 @@ function MedUI.updateAffects()
 end
 
 --Used with testing to make sure icons are displaying, turns them all on
+-- (they go off again with the next affliction update)
 local function medBuffsNBars_test_showAllBuffIcons()
-  --med_showBuffTable()
-  local counter = 0
-  local sortedBuffTable = MedUI.sortedBuffsTable()
-  for k, v in pairs(sortedBuffTable) do
-    --echo('\n'..v.icon.."::"..tostring(v.active).."::"..v.labelName.."::"..v.buffType..'\n')
-    MedBuffsNBars.dynamic_x_int = 5 + (28*counter)
-    MedBuffsNBars.dynamic_x_str = tostring(MedBuffsNBars.dynamic_x_int).."px"
-    v.label:move(MedBuffsNBars.dynamic_x_int, 5)
-    --moveWindow(v.labelName, dynamic_x_int, 5)
-    showWindow(v.labelName)
-    counter = counter + 1
+  for _, v in pairs(MedUI.buffIconTable) do
+    v.active = true
   end
+  MedUI.updateAffects()
 end
 
 --Used to sort the table in position of priority which is in the buff table
@@ -1019,39 +875,16 @@ function MedUI.enableGauges()
   registerNamedEventHandler("MedUI", "MedBuffsRemove", "gmcp.Char.Afflictions.Remove", "MedUI.updateAfflictionRemove")
   registerNamedEventHandler("MedUI", "MedBuffsList",   "gmcp.Char.Afflictions.List",   "MedUI.updateAfflictionsList")
 
-  tempTimer(.1, function()
-    MedBuffsNBars.Bottom:show()
-
-    -- While the gauges live in a Muxlet pane there is no bottom border to
-    -- size, and oldBorderBottom must not be clobbered with the pane height.
-    if MedUI.muxHosted("gauges") then return end
-
-    local totalHeight = math.ceil(tonumber(MedBuffsNBars.BuffBox:get_height()) + tonumber(MedBuffsNBars.Bottom:get_height()))
-    -- Only capture the pre-gauge border when re-enabling after an explicit disable.
-    -- On first load the initial value is captured at table construction (line 81).
-    -- On reinstall while gauges are active, Bottom is not hidden and getBorderBottom()
-    -- would return the gauge height, which would corrupt the restore on disable.
-    if MedBuffsNBars.Bottom["hidden"] then
-      MedUI.oldBorderBottom = getBorderBottom()
-    end
-    setBorderBottom(totalHeight)
-  end)
+  -- shows the panel's home (the bottom strip, or its dock section);
+  -- Gauges.lua (and Adjustable, for the strip) look after the bottom border
+  MedUI.refreshLayout()
+  MedUI.updateAffects()
 
 end
 
 function MedUI.disableGauges()
-  if not MedUI.muxHosted("gauges") then
-    setBorderBottom(MedUI.oldBorderBottom)
-  end
-  if MedBuffsNBars.Bottom then
-    MedBuffsNBars.Bottom:hide()
-  end
-
-  -- hide buffs container too
-  if MedBuffsNBars.BuffBox then
-    MedUI.clearAffects()
-    MedBuffsNBars.BuffBox:hide()
-  end
+  MedUI.clearAffects()
+  MedUI.refreshLayout()
 end
 
 
@@ -1140,36 +973,18 @@ end
 
 -- Update gauge values from data parsed from GMCP
 function MedUI.updateVitals()
-  if not MedUI.options.enableGauges or not gmcp.Char then
+  if not MedUI.options.enableGauges or not gmcp.Char or not gmcp.Char.Vitals then
     return
   end
-
-  if not MedBuffsNBars.gauges or not MedBuffsNBars.gauges["HP"] then
-    return
-  end
+  local G = MedUI.Gauges
+  if not (G and G.setVital) then return end
 
   local vitals = gmcp.Char.Vitals
 
-  if vitals.hp and vitals.maxHp then
-    MedBuffsNBars.gauges["HP"].gauge:setValue(vitals.hp, vitals.maxHp)
-    MedBuffsNBars.gauges["HP"].label:echo("<center><p style='font-size:18px; color = white'><b>".. vitals.hp .."<b></p></center>")
-  end
-
-  if vitals.mana and vitals.maxMana then
-    MedBuffsNBars.gauges["MP"].gauge:setValue(vitals.mana, vitals.maxMana)
-    MedBuffsNBars.gauges["MP"].label:echo("<center><p style='font-size:18px; color = white'><b>".. vitals.mana .."<b></p></center>")
-  end
-
-  if vitals.mv and vitals.maxMv then
-    MedBuffsNBars.gauges["MV"].gauge:setValue(vitals.mv, vitals.maxMv)
-    MedBuffsNBars.gauges["MV"].label:echo("<center><p style='font-size:18px; color = white'><b>".. vitals.mv .."<b></p></center>")
-  end
-
-  if vitals.br then
-    MedBuffsNBars.gauges["BR"].gauge:setValue(vitals.br, 100)
-    MedBuffsNBars.gauges["BR"].label:echo("<center><p style='font-size:18px; color = white'><b>".. vitals.br .."<b></p></center>")
-  end
-
+  if vitals.hp and vitals.maxHp then G.setVital("HP", vitals.hp, vitals.maxHp) end
+  if vitals.mana and vitals.maxMana then G.setVital("MP", vitals.mana, vitals.maxMana) end
+  if vitals.mv and vitals.maxMv then G.setVital("MV", vitals.mv, vitals.maxMv) end
+  if vitals.br then G.setVital("BR", vitals.br, 100) end
 end
 
 
@@ -1301,8 +1116,9 @@ function MedUI.help()
       {"medui mpgauges",            "Toggle MultiPlay gauge display mode"},
       {"medui autotheme",           "Toggle auto-detecting theme from class"},
       {"medui dock",                "Toggle the docked layout (Mudlet 5.0+)"},
-      {"medui redock",              "Put windows dragged out of the dock back in"},
+      {"medui redock",              "Put windows dragged out of the dock (and the gauges) back"},
       {"medui dock reset",          "Default dock width and window heights"},
+      {"medui gaugedock",           "Toggle the gauges between the dock and the bottom"},
       {"medui mux",                 "Show Muxlet integration status (embed windows in panes)"},
       {"medui mux theme",           "Switch Muxlet to the MedUI-colored 'medui' theme"},
     }},
@@ -1557,10 +1373,9 @@ function MedUI.eventHandler(event, ...)
         MedUI.MedMap.AdjCont = nil
         MedUI.MedMap.Console = nil
       end
-      if MedBuffsNBars.Bottom then
-        MedBuffsNBars.Bottom:delete()
-        MedBuffsNBars.Bottom = nil
-      end
+      -- The gauges panel, its bottom strip and section (or the band), and
+      -- their event handlers
+      if MedUI.Gauges and MedUI.Gauges.deleteAll then MedUI.Gauges.deleteAll() end
       if MPWindow then
         -- The MultiPlay event chain (gmcp.Char.Vitals → MultiPlay.eventHandler →
         -- raiseEvent("MultiPlayConsoleUpdate") → MPWindow.queueUpdate) keeps
@@ -1582,18 +1397,6 @@ function MedUI.eventHandler(event, ...)
         MPWindow.console = nil
         MPWindow.gaugeContainer = nil
         MPWindow.gaugeFrames = {}
-      end
-      MedBuffsNBars.Footer = nil
-      MedBuffsNBars.LeftColumn = nil
-      MedBuffsNBars.RightColumn = nil
-      MedBuffsNBars.HPBox = nil
-      MedBuffsNBars.ManaBox = nil
-      MedBuffsNBars.MVBox = nil
-      MedBuffsNBars.BRBox = nil
-      MedBuffsNBars.gauges = nil
-      if MedBuffsNBars.BuffBox then
-        MedBuffsNBars.BuffBox:delete()
-        MedBuffsNBars.BuffBox = nil
       end
       for _, v in pairs(MedUI.buffIconTable) do
         v.label = nil
@@ -1624,6 +1427,7 @@ MedUI.configAliases = {
   tempAlias("^medui sortPct$", [[MedUI.config("9")]]),
   tempAlias("^medui mapautofit$", [[MedUI.config("10")]]),
   tempAlias("^medui dock$", [[MedUI.config("11")]]),
+  tempAlias("^medui gaugedock$", [[MedUI.config("12")]]),
   tempAlias("^medui redock$", [[if MedUI.Layout then MedUI.Layout.redockAll() end]]),
   tempAlias("^medui dock reset$", [[if MedUI.Layout then MedUI.Layout.resetSizes() end]]),
   tempAlias("^medui hide$", [[MedUI.hideUI()]]),

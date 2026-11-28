@@ -88,6 +88,9 @@ local entries = {
   {key = "dockReset", name = "Reset Dock Sizes",
     tooltip = "Default dock width and window heights (same as 'medui dock reset')",
     run = function() if docked() then MedUI.Layout.resetSizes() end end},
+  {key = "gaugeDock", name = "Gauges in Dock",
+    tooltip = "Show the gauges in the dock instead of along the bottom (same as 'medui gaugedock')",
+    run = function() toggleOption("gaugesInDock") end},
   {key = "multiplay", name = "MultiPlay",
     tooltip = "Turn the MultiPlay module on or off (same as 'medui mp')",
     run = function() toggleOption("enableMultiPlay") end},
@@ -111,9 +114,11 @@ function C.sync()
   tick("hide", opts.uiHidden)
   tick("dock", docked())
   tick("multiplay", opts.enableMultiPlay)
+  tick("gaugeDock", MedUI.Gauges ~= nil and MedUI.Gauges.inDock ~= nil and MedUI.Gauges.inDock())
   enable("dock", dockSupported())
   enable("redock", docked())
   enable("dockReset", docked())
+  enable("gaugeDock", docked())
 end
 
 function C.onClicked(_, id)

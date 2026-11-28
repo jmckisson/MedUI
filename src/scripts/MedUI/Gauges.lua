@@ -1,0 +1,949 @@
+--[[
+  Gauges: the HP / Mana / MV / Breath gauges and the active buff icons, in one
+  panel (MedBuffsNBars.Panel) that lays itself out to fit the space it is given.
+
+  Where the panel lives:
+    bottom      - (Mudlet 5.0+) in a section held by a strip attached to the
+                  bottom border, left of whatever holds the right border (the
+                  dock, or the classic w/3.3). At the bottom the section has a
+                  slim bar with no title: its top edge resizes the strip, the
+                  rest of it drags the section out (Adjustable's dragOut, like
+                  the dock's sections) to float over the game text, titled
+                  "Gauges & Buffs", and the strip hides, giving the bottom
+                  border back. Right-click "Back to the bottom" (or `medui
+                  redock`) puts it back.
+    dock        - (docked layout, option gaugesInDock) a "Gauges & Buffs"
+                  section of the MedUI dock, below MultiPlay, handed over with
+                  MedUI.Layout.registerExternal. Right-click "Move to the
+                  bottom" / "Move to the dock" switch between the two.
+    older       - (before Mudlet 5.0) in a plain container where the gauges
+                  have always been, with the bottom border sized to it.
+    Muxlet      - MuxletBridge moves the panel into a pane and back (see
+                  G.onMuxDetach / G.onMuxRestore).
+
+  The panel works out its layout from its own size every time it is placed
+  (G.computeLayout): four gauges in a row when it is short and wide, a 2x2
+  grid in between, a column of four when it is tall and narrow, with the buff
+  icons in the space left over. Gauge heights, icons and fonts scale with it.
+--]]
+
+MedUI = MedUI or {}
+MedUI.Gauges = MedUI.Gauges or {}
+MedBuffsNBars = MedBuffsNBars or {}
+local G = MedUI.Gauges
+
+G.stripName   = "MedUI Gauges Strip"
+G.sectionName = "MedUI Gauges"
+G.bandName    = "MedUI Gauges Band"
+G.panelName   = "MedUI Gauges Panel"
+G.title       = "Gauges & Buffs"
+
+-- The strip: default height, and the least and most it can be dragged to
+-- (the most as a share of the window). The section fills it; the section's
+-- untitled bar and frame take ~13px of it.
+G.defaultStripHeight = 75
+G.minStripHeight     = 40
+G.maxStripShare      = 0.5
+G.gripHeight         = 0
+G.barHeight          = 10
+
+-- The gauges' key and share of the height in the MedUI dock (map and chat
+-- are 4, MultiPlay 2)
+G.dockKey    = "gauges"
+G.dockWeight = 1.5
+
+-- Column-major, so the 2x2 grid is HP over MP, MV over BR as it always was
+G.gaugeDefs = {
+  {key = "HP", icon = "hp.png",     color = "red"},
+  {key = "MP", icon = "mana.png",   color = "blue"},
+  {key = "MV", icon = "mv.png",     color = "yellow"},
+  {key = "BR", icon = "breath.png", color = "green"},
+}
+
+---------------------------------------------------------------------------------
+-- Layout (pure: sizes in, rectangles out)
+---------------------------------------------------------------------------------
+
+G.layoutConfig = {
+  pad       = 3,    -- around the panel's edge
+  gap       = 3,    -- between gauge cells, and between the gauges and the buffs
+  buffGap   = 2,    -- between buff icons
+  ghMin     = 14,   -- gauge row height
+  ghMax     = 36,
+  ghIdeal   = 28,   -- gauges taller than this score less for the extra height
+  iconMin   = 14,   -- buff icon size
+  iconMax   = 32,
+  cellMinW  = 100,  -- room for a gauge's icon, number and bar
+  aspect    = 5,    -- gauge cells narrower than this many heights score less
+  sideShare = 0.32, -- share of the width the buffs take beside the gauges
+  sideBias  = 0.85, -- buffs beside the gauges only when clearly better
+}
+
+local function clamp(v, lo, hi)
+  return math.max(lo, math.min(hi, v))
+end
+
+local function floor(n)
+  return math.floor(n)
+end
+
+-- Four gauge cells in a cols x rows grid filling (x, y, w, h), column-major
+local function gaugeCells(x, y, w, h, cols, rows, gap)
+  local cw = (w - gap * (cols - 1)) / cols
+  local ch = (h - gap * (rows - 1)) / rows
+  local list = {}
+  for i = 0, 3 do
+    local c, r = floor(i / rows), i % rows
+    list[#list + 1] = {
+      x = floor(x + c * (cw + gap)), y = floor(y + r * (ch + gap)),
+      w = floor(cw), h = floor(ch),
+    }
+  end
+  return list
+end
+
+-- The largest icon size up to sMax at which n icons fit in the area (never
+-- below iconMin; icons that still don't fit are left out), and their places
+local function flowIcons(area, n, sMax, cfg)
+  local sp = cfg.buffGap
+  local function fits(s)
+    local perRow = floor((area.w + sp) / (s + sp))
+    local rows = floor((area.h + sp) / (s + sp))
+    return perRow * rows >= n
+  end
+  local s = floor(math.max(cfg.iconMin, math.min(sMax, area.h, area.w)))
+  while s > cfg.iconMin and not fits(s) do
+    s = s - 1
+  end
+  local perRow = floor((area.w + sp) / (s + sp))
+  local maxRows = floor((area.h + sp) / (s + sp))
+  local places = {}
+  if perRow < 1 or maxRows < 1 then return s, places end
+  for i = 0, n - 1 do
+    local r = floor(i / perRow)
+    if r >= maxRows then break end
+    places[#places + 1] = {x = area.x + (i % perRow) * (s + sp), y = area.y + r * (s + sp)}
+  end
+  return s, places
+end
+
+local function score(gh, cw, cfg)
+  local s = math.min(gh, cfg.ghIdeal) + 0.25 * math.max(0, gh - cfg.ghIdeal)
+  return s * math.min(1, (cw / gh) / cfg.aspect)
+end
+
+--- The panel's layout for a W x H panel showing n buff icons.
+-- The gauges' places depend only on W and H, so a buff coming or going never
+-- moves them; n only decides how big the icons can be.
+-- @return {cols, rows, mode ("band" or "side"), gh, gauges = {4 rects},
+--   area = rect, icon = size, buffs = {n places, fewer if they don't fit}}
+function G.computeLayout(W, H, n, cfg)
+  cfg = cfg or G.layoutConfig
+  n = n or 0
+  local pad, gap = cfg.pad, cfg.gap
+  local iw, ih = W - 2 * pad, H - 2 * pad
+  local best
+
+  local function consider(c)
+    if not best or c.score > best.score then best = c end
+  end
+
+  for _, cols in ipairs({4, 2, 1}) do
+    local rows = 4 / cols
+
+    -- band: the buffs get a band the height of a gauge row (more when the
+    -- gauges have reached their most), above the gauges or, for a single
+    -- column, below them
+    do
+      local avail = ih - gap * (rows - 1) - gap
+      local gh = math.min(cfg.ghMax, avail / (rows + 1))
+      local gaugesH = rows * gh + gap * (rows - 1)
+      local cw = (iw - gap * (cols - 1)) / cols
+      local bandH = ih - gaugesH - gap
+      local gy, area
+      if cols > 1 then
+        area = {x = pad, y = pad, w = iw, h = bandH}
+        gy = pad + bandH + gap
+      else
+        gy = pad
+        area = {x = pad, y = pad + gaugesH + gap, w = iw, h = bandH}
+      end
+      local c = {cols = cols, rows = rows, mode = "band", gh = gh, area = area,
+                 gauges = gaugeCells(pad, gy, iw, gaugesH, cols, rows, gap),
+                 iconMax = clamp(gh, cfg.iconMin, cfg.iconMax)}
+      c.score = score(gh, cw, cfg)
+      if gh < cfg.ghMin or cw < cfg.cellMinW or bandH < cfg.iconMin then
+        c.score = c.score - 1000
+      end
+      consider(c)
+    end
+
+    -- side: the gauges take the full height and the buffs a share of the
+    -- width beside them (a single line of gauges in a short strip)
+    do
+      local gh = math.min(cfg.ghMax, (ih - gap * (rows - 1)) / rows)
+      local gaugesH = rows * gh + gap * (rows - 1)
+      local buffW = floor(iw * cfg.sideShare)
+      local gw = iw - buffW - gap
+      local cw = (gw - gap * (cols - 1)) / cols
+      local gy = pad + floor((ih - gaugesH) / 2)
+      local c = {cols = cols, rows = rows, mode = "side", gh = gh,
+                 area = {x = pad + gw + gap, y = gy, w = buffW, h = gaugesH},
+                 gauges = gaugeCells(pad, gy, gw, gaugesH, cols, rows, gap),
+                 iconMax = clamp(gh, cfg.iconMin, cfg.iconMax)}
+      c.score = score(gh, cw, cfg) * cfg.sideBias
+      if gh < cfg.ghMin or cw < cfg.cellMinW or buffW < cfg.iconMin then
+        c.score = c.score - 1000
+      end
+      consider(c)
+    end
+  end
+
+  best.area.h = math.max(0, floor(best.area.h))
+  best.area.w = math.max(0, floor(best.area.w))
+  best.area.y = floor(best.area.y)
+  best.icon, best.buffs = flowIcons(best.area, n, best.iconMax, cfg)
+  return best
+end
+
+-- Everything after this point needs Mudlet; the layout above is also loaded
+-- on its own by tools/test_gauge_layout.lua.
+if not Geyser then return end
+
+---------------------------------------------------------------------------------
+-- Helpers
+---------------------------------------------------------------------------------
+
+function G.supported()
+  return MedUI.Layout ~= nil and MedUI.Layout.supported()
+end
+
+local function savedOption(key)
+  if MedUI.Layout and MedUI.Layout.savedOption then
+    return MedUI.Layout.savedOption(key)
+  end
+  return MedUI.options and MedUI.options[key]
+end
+
+local function hosted()
+  return MedUI.muxHosted ~= nil and MedUI.muxHosted("gauges")
+end
+
+-- The MedUI dock's section holding the gauges, while they are in the dock
+local function dockSection()
+  local L = MedUI.Layout
+  return L and L.externalHome and L.externalHome(G.dockKey) or nil
+end
+
+function G.inDock()
+  return dockSection() ~= nil
+end
+
+-- The gauges' own container: the bottom section (5.0+) or the band
+local function ownHome()
+  if G.supported() then return G.section end
+  return G.band
+end
+
+-- The container the panel goes home to: the dock's section while the gauges
+-- are in the dock, otherwise their own
+function G.home()
+  return dockSection() or ownHome()
+end
+
+-- Whether the gauges' own container should be on screen (the dock's section
+-- is Layout's to show). A home Muxlet emptied is hidden outright (its
+-- `hidden` flag) until the panel comes back.
+local function wanted()
+  local opts = MedUI.options or {}
+  if not opts.enableGauges or opts.uiHidden or hosted() or G.inDock() then return false end
+  local home = ownHome()
+  return home ~= nil and not home.hidden
+end
+
+-- Show/hide with the auto flag, only when the state changes (see Layout.lua)
+local function setShown(cont, on)
+  if not cont then return end
+  if on then
+    if cont.auto_hidden then cont:show(true) end
+  elseif not cont.auto_hidden then
+    cont:hide(true)
+  end
+end
+
+local trimmedMenuItems = {"lockLabel", "minLabel", "saveLabel", "loadLabel", "lockStylesLabel"}
+
+local function hideMenuItems(c)
+  for _, item in ipairs(trimmedMenuItems) do
+    pcall(c.adjLabel.hideMenuLabel, c.adjLabel, item)
+  end
+end
+
+local function stripHeight()
+  local h = tonumber(savedOption("gaugeStripHeight"))
+  if h and h >= G.minStripHeight then return floor(h) end
+  return G.defaultStripHeight
+end
+
+---------------------------------------------------------------------------------
+-- The bottom strip and its section (Mudlet 5.0+)
+---------------------------------------------------------------------------------
+
+-- A stale strip (script state survived but its widgets did not) is rebuilt
+if G.strip and G.strip:get_width() == 0 then
+  G.strip, G.section, G.panel, G.band, G.bg, G.widgets = nil, nil, nil, nil, nil, nil
+  MedBuffsNBars.Panel = nil
+  if MedUI.buffIconTable then
+    for _, v in pairs(MedUI.buffIconTable) do v.label = nil end
+  end
+end
+
+local function applyStripPads(strip)
+  strip.Inside:move(0, G.gripHeight)
+  strip.Inside:resize("100%", G.gripHeight > 0 and ("100%-" .. G.gripHeight) or "100%")
+end
+
+-- Places the strip along the bottom, from the left border to the right one
+-- (the dock, or classic's w/3.3), at height h
+local function placeStrip(h)
+  local strip = G.strip
+  if not strip then return end
+  local winW = getMainWindowSize()
+  local left, right = getBorderLeft(), getBorderRight()
+  local w = math.max(100, winW - left - right)
+  h = h or strip:get_height()
+  if G._placed and G._placed[1] == left and G._placed[2] == w and G._placed[3] == h then
+    return
+  end
+  G._placed = {left, w, h}
+  strip.x, strip.y = left .. "px", "-" .. h .. "px"
+  strip.width, strip.height = w .. "px", h .. "px"
+  strip:set_constraints(strip)
+  if strip.attached then strip:adjustBorder() end
+end
+
+function G.fitWidth()
+  placeStrip()
+end
+
+function G.onWindowResize(_, _, _, windowName)
+  if windowName == nil or windowName == "main" then placeStrip() end
+end
+
+local function ensureStrip()
+  if G.strip then return G.strip end
+  local h = stripHeight()
+  local strip = Adjustable.Container:new({
+    name = G.stripName,
+    x = 0, y = "-" .. h .. "px",
+    width = "100%", height = h .. "px",
+    attached = "bottom",
+    attachedMargin = 0,
+    titleText = "",
+    adjLabelstyle = MedUI.themedAdjLabelStyle(),
+    -- derived every refresh; the height is kept in MedUI's options
+    autoLoad = false,
+    autoSave = false,
+  })
+  G.strip = strip
+  function strip:unlockContainer()
+    Adjustable.Container.unlockContainer(self)
+    self.exitLabel:hide()
+    self.minimizeLabel:hide()
+    applyStripPads(self)
+  end
+  if strip.locked then strip:unlockContainer() end
+  strip.exitLabel:hide()
+  strip.minimizeLabel:hide()
+  hideMenuItems(strip)
+  applyStripPads(strip)
+  -- the grip only ever resizes; Adjustable's own drag would move the strip
+  -- off the border
+  strip.adjLabel:setClickCallback("MedUI.Gauges.onGripClick")
+  strip.adjLabel:setMoveCallback("MedUI.Gauges.onGripMove")
+  strip.adjLabel:setReleaseCallback("MedUI.Gauges.onGripRelease")
+  pcall(strip.adjLabel.setCursor, strip.adjLabel, "ResizeVertical")
+  pcall(strip.adjLabel.setToolTip, strip.adjLabel, "Drag to resize the gauges")
+  G._placed = nil
+  placeStrip(h)
+  return strip
+end
+
+local function pointerY(label, event)
+  local _, y = getMousePosition()
+  if y then return y end
+  return label:get_y() + event.y
+end
+
+-- G._grip: {y, h} from a left press on the strip's top edge until its release
+local function startGrip(label, event)
+  G._grip = {y = pointerY(label, event), h = G.strip:get_height()}
+end
+
+local function dragGrip(label, event)
+  local grip = G._grip
+  if not grip or not G.strip then return end
+  local _, winH = getMainWindowSize()
+  local maxH = math.max(G.minStripHeight, floor(winH * G.maxStripShare))
+  local h = clamp(grip.h + (grip.y - pointerY(label, event)), G.minStripHeight, maxH)
+  placeStrip(floor(h))
+end
+
+local function endGrip()
+  if not G._grip then return end
+  G._grip = nil
+  -- saving before the options are loaded would write the defaults over them
+  if MedUI._optionsLoaded and G.strip then
+    local h = G.strip:get_height()
+    if MedUI.options.gaugeStripHeight ~= h then
+      MedUI.options.gaugeStripHeight = h
+      MedUI.saveOptions(true)
+    end
+  end
+end
+
+function G.onGripClick(event)
+  if event.button == "LeftButton" and G.strip then
+    startGrip(G.strip.adjLabel, event)
+  end
+end
+
+function G.onGripMove(event)
+  if G.strip then dragGrip(G.strip.adjLabel, event) end
+end
+
+function G.onGripRelease(event)
+  if event.button == "LeftButton" then endGrip() end
+end
+
+-- `medui dock reset`: the default strip height
+function G.resetSize()
+  if MedUI._optionsLoaded and MedUI.options.gaugeStripHeight ~= nil then
+    MedUI.options.gaugeStripHeight = nil
+    MedUI.saveOptions(true)
+  end
+  if G.strip then placeStrip(G.defaultStripHeight) end
+end
+
+function G.isDocked()
+  return G.section ~= nil and G.strip ~= nil and not G.section.draggedOut
+end
+
+-- The section, unlocked so dragOut works: in the strip, a slim bar with no
+-- title; floating, MedUI's title row and the "Gauges & Buffs" title
+local function applySectionPads(s)
+  local inStrip = s == G.section and G.isDocked()
+  local titled = not inStrip
+  s.topPad = inStrip and G.barHeight or MedUI.defaultTopPad
+  if s._titled ~= titled then
+    s._titled = titled
+    s:setTitle(titled and G.title or "")
+  end
+  local side = s.sidePad or MedUI.defaultSidePad
+  s.Inside:resize("-" .. side, "-" .. side)
+  s.Inside:move(side, s.topPad)
+end
+
+local function trimSection(s)
+  if s.locked then s:unlockContainer() end
+  if s.minimized then s:restore() end
+  s.minimizeLabel:hide()
+  -- the gauges are turned off with `medui gauges`, not closed
+  s.exitLabel:hide()
+  hideMenuItems(s)
+  applySectionPads(s)
+end
+
+-- Right-click menu, without Adjustable's "Attach to border" (Layout.lua)
+local function openMenu(s, event)
+  if MedUI.Layout and MedUI.Layout.openMenu then
+    MedUI.Layout.openMenu(s, event)
+  else
+    Adjustable.Container.onClick(s, s.adjLabel, event)
+  end
+end
+
+-- The same edge zones Adjustable uses (see Layout.lua)
+local function edgeAt(s, event)
+  local w, h = s.adjLabel:get_width(), s.adjLabel:get_height()
+  local top, bottom = event.y <= 3, event.y >= h - 10
+  if top and bottom then top = false end
+  if top then return "top" end
+  if bottom then return "bottom" end
+  if event.x <= 10 or event.x >= w - 10 then return "side" end
+  return nil
+end
+
+-- While in the strip, the section's top edge resizes the strip and its other
+-- edges do nothing (the section always fills the strip); moves (which is how
+-- it is dragged out) and a floating section's edges go on to Adjustable, and
+-- right-clicks to the menu.
+function G.onSectionClick(event)
+  local s = G.section
+  if not s then return end
+  G._sectionGrab = nil
+  if event.button == "RightButton" then
+    openMenu(s, event)
+    return
+  end
+  if event.button == "LeftButton" and G.isDocked() then
+    local edge = edgeAt(s, event)
+    if edge then
+      G._sectionGrab = edge
+      if edge == "top" then startGrip(s.adjLabel, event) end
+      return
+    end
+  end
+  Adjustable.Container.onClick(s, s.adjLabel, event)
+end
+
+function G.onSectionMove(event)
+  local s = G.section
+  if not s then return end
+  if G._sectionGrab then
+    if G._sectionGrab == "top" then dragGrip(s.adjLabel, event) end
+    return
+  end
+  Adjustable.Container.onMove(s, s.adjLabel, event)
+end
+
+function G.onSectionRelease(event)
+  local s = G.section
+  if not s then return end
+  if G._sectionGrab then
+    if event.button == "LeftButton" then
+      G._sectionGrab = nil
+      endGrip()
+    end
+    return
+  end
+  Adjustable.Container.onRelease(s, s.adjLabel, event)
+end
+
+-- Geyser has no dragging back into a parent, so this is the way back
+function G.redock()
+  local s = G.section
+  if not s or not G.strip or G.isDocked() then return false end
+  if s.attached then s:detach() end
+  s:changeContainer(G.strip.Inside)
+  if not G.isDocked() then return false end
+  G.refresh()
+  s:save()
+  return true
+end
+
+local function ensureSection()
+  if G.section then return G.section end
+  local strip = ensureStrip()
+  local s = Adjustable.Container:new({
+    name = G.sectionName,
+    x = 0, y = 0, width = "100%", height = "100%",
+    dragOut = true,
+    titleText = G.title,
+    adjLabelstyle = MedUI.themedAdjLabelStyle(),
+    -- loaded by hand below; saved on exit and on every drop
+    autoLoad = false,
+    autoSave = true,
+  }, strip)
+  G.section = s
+  s.sidePad, s.topPad = MedUI.defaultSidePad, MedUI.defaultTopPad
+  function s:unlockContainer()
+    Adjustable.Container.unlockContainer(self)
+    self.minimizeLabel:hide()
+    self.exitLabel:hide()
+    applySectionPads(self)
+  end
+  s.adjLabel:setClickCallback("MedUI.Gauges.onSectionClick")
+  s.adjLabel:setMoveCallback("MedUI.Gauges.onSectionMove")
+  s.adjLabel:setReleaseCallback("MedUI.Gauges.onSectionRelease")
+  s:newCustomItem("Back to the bottom", function() G.redock() end)
+  s:newCustomItem("Move to the dock", function()
+    -- not from inside the menu's own click
+    tempTimer(0, function() G.setInDock(true) end)
+  end)
+
+  -- a save file Geyser cannot apply is dropped and the section goes back in
+  trimSection(s)
+  local ok, applied = pcall(s.load, s)
+  if not ok or applied == false then
+    pcall(s.deleteSaveFile, s)
+    s:changeContainer(strip.Inside)
+    cecho("\n<DeepSkyBlue>MedUI: could not restore where you left the gauges, so they are back at the bottom.\n")
+  elseif MedUI.Layout and MedUI.Layout.dropBorderAttachment
+      and MedUI.Layout.dropBorderAttachment(s, strip.Inside) then
+    cecho("\n<DeepSkyBlue>MedUI: the gauges were attached to a screen border, so they are back at the bottom.\n")
+  end
+  trimSection(s)
+  -- saved while Muxlet held the panel: Muxlet hides it again if it still does
+  if s.hidden then
+    s.hidden = false
+    s.auto_hidden = true
+  end
+  if G.isDocked() then
+    s:move(0, 0)
+    s:resize("100%", "100%")
+  end
+  return s
+end
+
+-- A drop is where the section finished leaving the strip or being moved
+-- inside it: refresh snaps a docked one back to filling the strip.
+function G.onDropped(_, name)
+  if G.section and name == G.sectionName then
+    G.refresh()
+    G.section:save()
+  end
+end
+
+---------------------------------------------------------------------------------
+-- The band (Mudlet before 5.0)
+---------------------------------------------------------------------------------
+
+local function bandHeight()
+  local _, winH = getMainWindowSize()
+  return floor(winH * 0.06) + 35
+end
+
+local function ensureBand()
+  if G.band then return G.band end
+  local h = bandHeight()
+  G.band = Geyser.Container:new({
+    name = G.bandName,
+    x = 20, y = "-" .. h .. "px",
+    width = "50%", height = h .. "px",
+  })
+  return G.band
+end
+
+---------------------------------------------------------------------------------
+-- The panel
+---------------------------------------------------------------------------------
+
+local function gaugeCSS(color, radius)
+  local grad = {
+    red    = {"#ff0000", "#ff9999"},
+    blue   = {"#0047b3", "#b3d1ff"},
+    yellow = {"#ffff00", "#ffff66"},
+    green  = {"#98f041", "#66cc00"},
+    back   = {"#666666", "#cccccc"},
+  }
+  local g = grad[color] or grad.back
+  return string.format([[
+    background-color: QLinearGradient( x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 %s, stop: 1 %s);
+    border-style: solid;
+    border-color: white;
+    border-width: 1px;
+    border-radius: %dpx;
+  ]], g[1], g[2], radius)
+end
+
+G.values = G.values or {}
+
+local function numberText(key)
+  return string.format("<center><b><span style='font-size:%dpx; color:white'>%s</span></b></center>",
+    G._font or 14, tostring(G.values[key] or "???"))
+end
+
+local function gaugeText(key)
+  return string.format("<span style='font-size:%dpx; color:black'>%s</span>",
+    G._barFont or 11, key)
+end
+
+local function buildGauges(panel)
+  G.widgets = {}
+  local iconDir = getMudletHomeDir() .. (MedUI.iconLocation or "/MedUI") .. "/icons/"
+  for _, def in ipairs(G.gaugeDefs) do
+    local key = def.key
+    local cell = Geyser.Container:new({
+      name = "MedUI Gauge " .. key, x = 0, y = 0, width = 100, height = 20,
+    }, panel)
+    local icon = Geyser.Label:new({
+      name = key .. "_icon", x = 0, y = 0, width = 20, height = 20, color = "black",
+    }, cell)
+    icon:setStyleSheet(string.format("border-image:url(%s);", iconDir .. def.icon))
+    local number = Geyser.Label:new({
+      name = key .. "_label", x = 22, y = 0, width = 40, height = 20, color = "black",
+    }, cell)
+    local gauge = Geyser.Gauge:new({
+      name = key .. "_gauge", x = 64, y = 0, width = 36, height = 20,
+    }, cell)
+    gauge:setValue(math.random(100), 100)
+    G.widgets[key] = {cell = cell, icon = icon, number = number, gauge = gauge, color = def.color}
+  end
+  G._radius, G._font, G._barFont = nil, nil, nil
+end
+
+local function applyGauges(lay)
+  local font = clamp(floor(lay.gh * 0.55 + 0.5), 8, 20)
+  local numW = floor(font * 2.8) + 4
+  local restyle, refont = false, font ~= G._font
+  G._font = font
+  for i, def in ipairs(G.gaugeDefs) do
+    local w, r = G.widgets[def.key], lay.gauges[i]
+    local h = r.h
+    local icon = math.max(8, h - 2)
+    local m = math.max(1, floor(h * 0.1 + 0.5))
+    local bx = icon + 2 + numW + 2
+    local barH = math.max(6, h - 2 * m)
+    w.cell:move(r.x, r.y)
+    w.cell:resize(r.w, h)
+    w.icon:move(0, floor((h - icon) / 2))
+    w.icon:resize(icon, icon)
+    w.number:move(icon + 2, 0)
+    w.number:resize(numW, h)
+    w.gauge:move(bx, m)
+    w.gauge:resize(math.max(10, r.w - bx), barH)
+    if i == 1 then
+      local radius = math.max(2, floor(barH * 0.25))
+      local barFont = clamp(floor(barH * 0.6), 7, 16)
+      restyle = radius ~= G._radius
+      refont = refont or barFont ~= G._barFont
+      G._radius, G._barFont = radius, barFont
+    end
+  end
+  for _, def in ipairs(G.gaugeDefs) do
+    local w = G.widgets[def.key]
+    if restyle then
+      w.gauge.front:setStyleSheet(gaugeCSS(w.color, G._radius))
+      w.gauge.back:setStyleSheet(gaugeCSS("back", G._radius))
+    end
+    if refont then
+      w.number:echo(numberText(def.key))
+      w.gauge.front:echo(gaugeText(def.key))
+    end
+  end
+end
+
+--- Sets a gauge's reading (used by MedUI.updateVitals)
+function G.setVital(key, current, max)
+  local w = G.widgets and G.widgets[key]
+  if not w then return end
+  w.gauge:setValue(current, max)
+  G.values[key] = current
+  w.number:echo(numberText(key))
+end
+
+local function activeBuffs()
+  local list = {}
+  local sorted = MedBuffsNBars.sortedBuffTable or (MedUI.sortedBuffsTable and MedUI.sortedBuffsTable()) or {}
+  for _, v in ipairs(sorted) do
+    if v.active and v.label then list[#list + 1] = v end
+  end
+  return list
+end
+
+-- Buff icons go where the layout says; those it has no room for are hidden.
+-- show() is safe while the panel is hidden: Geyser only clears the flag then.
+local function placeBuffs(lay, buffs)
+  for i, v in ipairs(buffs) do
+    local p = lay.buffs[i]
+    if p then
+      v.label:move(p.x, p.y)
+      v.label:resize(lay.icon, lay.icon)
+      v.label:show()
+    else
+      v.label:hide()
+    end
+  end
+end
+
+local function panelSize()
+  local p = G.panel
+  if not p then return 0, 0 end
+  return p:get_width(), p:get_height()
+end
+
+--- Lays the panel out again if its size changed (or always, with force)
+function G.relayout(force)
+  if not (G.panel and G.widgets) then return end
+  local W, H = panelSize()
+  if W <= 0 or H <= 0 then return end
+  if not force and W == G._w and H == G._h then return end
+  G._w, G._h = W, H
+  local buffs = activeBuffs()
+  local lay = G.computeLayout(W, H, #buffs)
+  applyGauges(lay)
+  if MedUI.options and MedUI.options.enableGauges and not MedUI.options.uiHidden then
+    placeBuffs(lay, buffs)
+  end
+end
+
+--- Shows the active buff icons (used by MedUI.buildAffects)
+function G.placeBuffs()
+  if not G.panel then return end
+  local W, H = panelSize()
+  if W <= 0 or H <= 0 then return end
+  local buffs = activeBuffs()
+  placeBuffs(G.computeLayout(W, H, #buffs), buffs)
+end
+
+--- Builds the panel and its home; safe to call again
+function G.build()
+  if G.panel then return G.panel end
+  local home = G.supported() and ensureSection() or ensureBand()
+  local panel = Geyser.Container:new({
+    name = G.panelName, x = 0, y = 0, width = "100%", height = "100%",
+  }, home)
+  G.panel = panel
+  MedBuffsNBars.Panel = panel
+  G.bg = Geyser.Label:new({
+    name = "MedUI Gauges Bg", x = 0, y = 0, width = "100%", height = "100%",
+  }, panel)
+  G.bg:setStyleSheet("background-color: black;")
+  buildGauges(panel)
+  -- every placing of the panel (its home resized, dragged, moved into a
+  -- Muxlet pane) lays it out again
+  function panel:reposition(skipChildren)
+    Geyser.Container.reposition(self, skipChildren)
+    MedUI.Gauges.relayout()
+  end
+  G._w, G._h = nil, nil
+  G.relayout(true)
+  return panel
+end
+
+---------------------------------------------------------------------------------
+-- Visibility
+---------------------------------------------------------------------------------
+
+--- Brings the gauges in line with the options: shown or hidden, the strip
+-- shown only while the section is in it, the band's bottom border
+function G.refresh()
+  if not G.panel then return end
+  local want = wanted()
+  if not G.supported() then
+    -- coming back after being turned off: remember the border to give back
+    local band = G.band
+    if want and (band.hidden or band.auto_hidden) and not hosted() then
+      MedUI.oldBorderBottom = getBorderBottom()
+    end
+    setShown(band, want)
+    if want then
+      setBorderBottom(G.band:get_height())
+    elseif not hosted() then
+      setBorderBottom(MedUI.oldBorderBottom or 0)
+    end
+    return
+  end
+  local s = G.section
+  setShown(s, want)
+  setShown(G.strip, want and G.isDocked())
+  if G.isDocked() then
+    s:move(0, 0)
+    s:resize("100%", "100%")
+  end
+  applySectionPads(s)
+  placeStrip()
+end
+
+---------------------------------------------------------------------------------
+-- In the dock or at the bottom
+---------------------------------------------------------------------------------
+
+-- Hands the panel to the MedUI dock, or takes it back, to match the docked
+-- layout and the gaugesInDock option. Run at the end of Layout.sync() (so on
+-- every reconfigure) and when the option changes.
+function G.syncPlacement()
+  local L = MedUI.Layout
+  if not (L and L.registerExternal and G.section and G.panel) then return end
+  local want = L.isDockMode() and MedUI.options ~= nil and MedUI.options.gaugesInDock == true
+  local registered = L.externals[G.dockKey] ~= nil
+  if want and not registered then
+    -- a floating bottom section goes back in its strip first, so that coming
+    -- back from the dock lands in the strip rather than a stray floating window
+    if not G.isDocked() then G.redock() end
+    L.registerExternal({
+      key = G.dockKey,
+      title = G.title,
+      weight = G.dockWeight,
+      widgets = function() return {G.panel} end,
+      home = function() return G.section end,
+      wanted = function() return MedUI.options ~= nil and MedUI.options.enableGauges end,
+    })
+    local s = L.sections[G.dockKey]
+    if s then
+      -- the gauges are turned off with `medui gauges`, not closed
+      s.exitLabel:hide()
+      s:newCustomItem("Move to the bottom", function()
+        -- not from inside the menu's own click: this deletes the section
+        tempTimer(0, function() G.setInDock(false) end)
+      end)
+    end
+  elseif not want and registered then
+    L.unregisterExternal(G.dockKey)
+  else
+    return
+  end
+  G.refresh()
+  if L.refresh then L.refresh() end
+  G.relayout(true)
+  if MedUI.updateAffects and MedUI.options and MedUI.options.enableGauges and not MedUI.options.uiHidden then
+    MedUI.updateAffects()
+  end
+end
+
+--- Puts the gauges in the dock (true) or at the bottom (false), and saves it
+function G.setInDock(on)
+  local L = MedUI.Layout
+  if not MedUI.options then return end
+  if on and not (L and L.isDockMode()) then
+    cecho("\n<DeepSkyBlue>MedUI: the gauges can go in the dock once the docked layout is on (<yellow>medui dock<DeepSkyBlue>).\n")
+    return
+  end
+  MedUI.options.gaugesInDock = on and true or false
+  if MedUI._optionsLoaded then MedUI.saveOptions(true) end
+  G.syncPlacement()
+  local D = MedUI.OptionsDialog
+  if D and D.isOpen and D.rows and D.refreshRow then D.refreshRow("gaugesInDock") end
+  if MedUI.Commands and MedUI.Commands.sync then MedUI.Commands.sync() end
+end
+
+-- MuxletBridge: the panel has gone into a pane. Its home is hidden outright
+-- until it comes back, so nothing re-shows an empty frame.
+function G.onMuxDetach()
+  local home = G.home()
+  if home then home:hide() end
+  if MedUI.refreshLayout then MedUI.refreshLayout() else G.refresh() end
+end
+
+-- MuxletBridge: the panel is out of its pane; back into its home
+function G.onMuxRestore()
+  local home = G.home()
+  local panel = G.panel
+  if not (home and panel) then return end
+  panel:changeContainer(home.Inside or home)
+  panel:move(0, 0)
+  panel:resize("100%", "100%")
+  if panel.raiseAll then panel:raiseAll() end
+  -- shown again through the auto flag, so refresh decides
+  home.hidden = false
+  home.auto_hidden = true
+  if MedUI.refreshLayout then MedUI.refreshLayout() else G.refresh() end
+  G.relayout(true)
+  if MedUI.updateAffects then MedUI.updateAffects() end
+end
+
+-- For theming
+function G.allContainers()
+  local list = {}
+  if G.section then list[#list + 1] = G.section end
+  if G.strip then list[#list + 1] = G.strip end
+  return list
+end
+
+-- Uninstall. A dragged-out section is no longer in the strip, so each is
+-- deleted on its own.
+function G.deleteAll()
+  stopNamedEventHandler("MedUI", "MedGaugesDrop")
+  stopNamedEventHandler("MedUI", "MedGaugesResize")
+  if G.panel then pcall(G.panel.delete, G.panel) end
+  if G.section then pcall(G.section.delete, G.section) end
+  if G.strip then pcall(G.strip.delete, G.strip) end
+  if G.band then pcall(G.band.delete, G.band) end
+  G.panel, G.section, G.strip, G.band, G.bg, G.widgets = nil, nil, nil, nil, nil, nil
+  G._placed, G._grip, G._sectionGrab, G._w, G._h = nil, nil, nil, nil, nil
+  MedBuffsNBars.Panel = nil
+end
+
+registerNamedEventHandler("MedUI", "MedGaugesDrop", "AdjustableContainerRepositionFinish", "MedUI.Gauges.onDropped")
+registerNamedEventHandler("MedUI", "MedGaugesResize", "sysWindowResizeEvent", "MedUI.Gauges.onWindowResize")

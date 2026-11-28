@@ -111,6 +111,8 @@ local function savedOption(key)
   end
   return L._peekedOptions[key]
 end
+-- Gauges.lua builds its strip before the options are loaded too
+L.savedOption = savedOption
 
 -- Docked by default wherever it is supported
 function L.wantDock()
@@ -220,6 +222,13 @@ local function wanted(key)
   if opts.uiHidden then return false end
   if hosted(key) then return false end
   if key == "multiplay" and not opts.enableMultiPlay then return false end
+  -- an external window can say when it is wanted (MedUI's gauges: while
+  -- they are turned on)
+  local spec = L.externals[key]
+  if spec and spec.wanted then
+    local ok, on = pcall(spec.wanted)
+    if ok and not on then return false end
+  end
   return true
 end
 
@@ -287,6 +296,39 @@ local function hideMenuItems(c)
   end
 end
 
+--- Opens a MedUI window's right-click menu without Adjustable's "Attach to
+-- border" item, which Adjustable puts back on every right-click while a
+-- container is floating. Attaching a dock section (or the gauges) to a
+-- border leaves the main console squeezed with no way back; the dock is
+-- where they attach. Otherwise the same as Adjustable.Container:onClick's
+-- right-button branch.
+function L.openMenu(c, event)
+  local label = c.adjLabel
+  if c.rCLabel and table.index_of(c.rCLabel.nestedLabels, c.attLabel) then
+    label:hideMenuLabel("attLabel")
+  end
+  if not c.customItemsLabel.nestedLabels then
+    label:hideMenuLabel("customItemsLabel")
+  else
+    label:showMenuLabel("customItemsLabel")
+  end
+  label:onRightClick(event)
+end
+
+--- Undoes a border attachment a save file brought back (Adjustable's load
+-- re-attaches, and saves from before L.openMenu could hold one): the
+-- container lets go of the border and goes back into `inside`.
+-- @return true if there was one
+function L.dropBorderAttachment(c, inside)
+  if not (c.attached or c.hiddenAttached or c.connectedToBorder) then return false end
+  if c.attached then c:detach() end
+  c.hiddenAttached = nil
+  c.connectedToBorder = nil
+  if inside then c:changeContainer(inside) end
+  pcall(c.save, c)
+  return true
+end
+
 -- The dock is left unlocked so its left edge can be dragged, with no title
 -- row and no frame but the grip strip: the sections cover everything else,
 -- so the strip is the only part of the dock a press can land on.
@@ -329,6 +371,14 @@ function L.ensureDock()
     applyDockPads(self)
   end
   trimDock(dock)
+  -- its menu without "Attach to border" (see L.openMenu)
+  dock.adjLabel:setClickCallback(function(event)
+    if event.button == "RightButton" then
+      L.openMenu(dock, event)
+    else
+      Adjustable.Container.onClick(dock, dock.adjLabel, event)
+    end
+  end)
   pcall(dock.adjLabel.setToolTip, dock.adjLabel, "Drag to resize the MedUI dock")
   return dock
 end
@@ -398,6 +448,9 @@ local function loadSection(key, s)
     pcall(s.deleteSaveFile, s)
     s:changeContainer(L.dock.Inside)
     cecho(string.format("\n<DeepSkyBlue>MedUI: could not restore where you left the %s window, so it is back in the dock.\n",
+      L.sectionDefs[key].title))
+  elseif L.dropBorderAttachment(s, L.dock.Inside) then
+    cecho(string.format("\n<DeepSkyBlue>MedUI: the %s window was attached to a screen border, so it is back in the dock.\n",
       L.sectionDefs[key].title))
   end
   trimSection(s)
@@ -542,11 +595,17 @@ function L.dockSection(key)
 end
 
 function L.redockAll()
+  -- the gauges' bottom strip is there in either layout
+  local gauges = MedUI.Gauges and MedUI.Gauges.redock and MedUI.Gauges.redock()
   if L.mode ~= "dock" then
-    cecho("\n<DeepSkyBlue>MedUI: the docked layout is not active (<yellow>medui dock<DeepSkyBlue> turns it on).\n")
+    if gauges then
+      cecho("\n<DeepSkyBlue>MedUI: put the gauges back at the bottom.\n")
+    else
+      cecho("\n<DeepSkyBlue>MedUI: the docked layout is not active (<yellow>medui dock<DeepSkyBlue> turns it on).\n")
+    end
     return
   end
-  local docked = 0
+  local docked = gauges and 1 or 0
   for _, key in ipairs(allKeys()) do
     if L.dockSection(key) then docked = docked + 1 end
   end
@@ -642,6 +701,10 @@ function L.onSectionClick(key, event)
   local s = L.sections[key]
   if not s then return end
   L._grab = nil
+  if event.button == "RightButton" then
+    L.openMenu(s, event)
+    return
+  end
   if event.button == "LeftButton" and L.mode == "dock" and L.isDocked(s) then
     local edge = edgeAt(s, event)
     if edge then
@@ -692,6 +755,7 @@ function L.resetSizes()
     L.dock.width = L.defaultDockWidth
     L.onDockResized()
   end
+  if MedUI.Gauges and MedUI.Gauges.resetSize then MedUI.Gauges.resetSize() end
   cecho("\n<DeepSkyBlue>MedUI: the dock is back to its default width and section heights.\n")
 end
 
@@ -817,6 +881,7 @@ end
 --   home()    -> the package's own Adjustable.Container            [required]
 --   package   owning package name; its uninstall unregisters it    [recommended]
 --   weight    share of the dock's height (default 2; map/chat are 4)
+--   wanted()  -> false while the window should not be shown at all  [optional]
 function L.registerExternal(spec)
   assert(type(spec) == "table", "registerExternal: spec must be a table")
   local key = spec.key
@@ -950,6 +1015,8 @@ end
 -- Brings the layout in line with the options; called at the end of reconfigure()
 function L.sync()
   L.setMode(L.wantDock() and "dock" or "classic")
+  -- the gauges go in the dock or at the bottom (Gauges.lua)
+  if MedUI.Gauges and MedUI.Gauges.syncPlacement then MedUI.Gauges.syncPlacement() end
 end
 
 ---------------------------------------------------------------------------------

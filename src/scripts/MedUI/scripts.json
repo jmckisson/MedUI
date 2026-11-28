@@ -15,6 +15,11 @@
               "isFolder": "no"
        },
        {
+              "name": "Gauges",
+              "isActive": "yes",
+              "isFolder": "no"
+       },
+       {
               "name": "MedChat",
               "isActive": "yes",
               "isFolder": "no"
