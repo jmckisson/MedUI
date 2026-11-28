@@ -9,13 +9,15 @@ local DIALOG_WIDTH = 560
 local TITLE_HEIGHT = 44
 local ROW_HEIGHT = 38
 local COLUMNS_ROW_HEIGHT = 88
+local CHANNELS_ROW_HEIGHT = 86
 local ROWS_TOP = TITLE_HEIGHT + 14
 
--- Tall enough for every row - the option rows, the MultiPlay columns row,
--- then theme and custom colour - with the same margin below as above
+-- Tall enough for every row - the option rows, the chat channels row, the
+-- MultiPlay columns row, then theme and custom colour - with the same margin
+-- below as above
 local function dialogHeight()
   return ROWS_TOP + #(MedUI.optionsList or {}) * ROW_HEIGHT
-    + COLUMNS_ROW_HEIGHT + 2 * ROW_HEIGHT + 14
+    + CHANNELS_ROW_HEIGHT + COLUMNS_ROW_HEIGHT + 2 * ROW_HEIGHT + 14
 end
 local SIDE_PAD = 18
 
@@ -515,6 +517,101 @@ local function buildColumnVisibilityRow(parent, y)
 end
 
 
+-- Chat channels (MedChat.catalog): one column per channel, its "own tab"
+-- switch above its "in All" switch, green on and red off
+local function buildChannelsRow(parent, y)
+  local row = {type = "channels", key = "chatChannels", buttons = {}}
+  local rowBgHeight = CHANNELS_ROW_HEIGHT - 6
+  local innerW = DIALOG_WIDTH - (SIDE_PAD * 2)
+
+  local rowBg = Geyser.Label:new({
+    name = "MedUIOptRow_chatChannels",
+    x = px(SIDE_PAD), y = px(y),
+    width = px(innerW), height = px(rowBgHeight),
+  }, parent)
+  rowBg:setStyleSheet(rowCSS())
+
+  local nameLabel = Geyser.Label:new({
+    name = "MedUIOptName_chatChannels",
+    x = px(12), y = px(4),
+    width = px(innerW - 24), height = px(18),
+  }, rowBg)
+  nameLabel:setStyleSheet([[
+    background-color: transparent;
+    qproperty-alignment: 'AlignVCenter | AlignLeft';
+    padding-left: 4px;
+  ]])
+  nameLabel:echo(htmlLabel("Chat Channels (own tab / shown in All)", 10, "#e6e6e6", "left", false))
+
+  local channels = (MedChat and MedChat.channels and MedChat.channels()) or {}
+  local count = #channels
+  if count == 0 then return row end
+
+  local labelW, gap, btnH = 56, 4, 22
+  local lineY = {26, 52}
+  local startX = 12 + labelW + gap
+  local btnW = math.min(56, math.floor((innerW - 12 - startX - (count - 1) * gap) / count))
+
+  for i, text in ipairs({"Own tab", "In All"}) do
+    local l = Geyser.Label:new({
+      name = "MedUIOptChanLine" .. i,
+      x = px(12), y = px(lineY[i]),
+      width = px(labelW), height = px(btnH),
+    }, rowBg)
+    l:setStyleSheet([[
+      background-color: transparent;
+      qproperty-alignment: 'AlignVCenter | AlignRight';
+    ]])
+    l:echo(htmlLabel(text, 9, "#bbbbbb", "right", false))
+  end
+
+  for i, ch in ipairs(channels) do
+    row.buttons[ch.key] = {}
+    for line, field in ipairs({"tab", "all"}) do
+      local btn = Geyser.Label:new({
+        name = "MedUIOptChan_" .. ch.key .. "_" .. field,
+        x = px(startX + (i - 1) * (btnW + gap)), y = px(lineY[line]),
+        width = px(btnW), height = px(btnH),
+      }, rowBg)
+      btn:echo(htmlLabel(ch.tab, 9, "#ffffff", "center", true))
+      btn:setClickCallback("MedUI.OptionsDialog.onChannelToggle", ch.key, field)
+      btn:setOnEnter(function()
+        btn:setStyleSheet(btn.onState and toggleOnHoverCSS() or toggleOffHoverCSS())
+      end)
+      btn:setOnLeave(function()
+        btn:setStyleSheet(btn.onState and toggleOnCSS() or toggleOffCSS())
+      end)
+      pcall(btn.setToolTip, btn, string.format(field == "tab"
+        and "%s: its own tab (click to toggle)" or "%s: also shown in the All tab (click to toggle)", ch.label))
+      row.buttons[ch.key][field] = btn
+    end
+  end
+
+  Dialog.refreshChannels(row)
+  return row
+end
+
+--- Recolours the chat channel buttons from MedChat's switches
+function Dialog.refreshChannels(row)
+  row = row or (Dialog.rows and Dialog.rows.chatChannels)
+  if not (row and row.buttons and MedChat and MedChat.state) then return end
+  for key, btns in pairs(row.buttons) do
+    local tab, all = MedChat.state(key)
+    for field, on in pairs({tab = tab, all = all}) do
+      local btn = btns[field]
+      if btn then
+        btn.onState = on
+        btn:setStyleSheet(on and toggleOnCSS() or toggleOffCSS())
+      end
+    end
+  end
+end
+
+function Dialog.onChannelToggle(key, field)
+  if MedChat and MedChat.toggleChannel then MedChat.toggleChannel(key, field) end
+  Dialog.refreshChannels()
+end
+
 function Dialog.onColumnToggle(key)
   if MPWindow and MPWindow.toggleColumnVisibility then
     MPWindow.toggleColumnVisibility(key)
@@ -698,6 +795,9 @@ function Dialog.open(pos)
     Dialog.rows[option.key] = buildRow(Dialog.panel, y, option)
     nextY = y + ROW_HEIGHT
   end
+
+  Dialog.rows.chatChannels = buildChannelsRow(Dialog.panel, nextY)
+  nextY = nextY + CHANNELS_ROW_HEIGHT
 
   Dialog.rows.mpColumns = buildColumnVisibilityRow(Dialog.panel, nextY)
   nextY = nextY + COLUMNS_ROW_HEIGHT

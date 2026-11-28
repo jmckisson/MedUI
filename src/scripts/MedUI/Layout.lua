@@ -348,6 +348,33 @@ function L.openMenu(c, event)
   label:onRightClick(event)
 end
 
+-- Menu items a window (map, chat, multiplay) asks for, put on every home it
+-- gets: its dock section and its classic container, built now or later
+L.windowMenus = L.windowMenus or {} -- key -> {{name, func, visible}, ...}
+
+function L.applyWindowMenu(key, c)
+  if not c then return end
+  for _, item in ipairs(L.windowMenus[key] or {}) do
+    L.addMenuItem(c, item.name, item.func, item.visible)
+  end
+end
+
+--- Adds an item to a window's right-click menu, wherever the window lives
+-- (see L.addMenuItem for `visible`)
+function L.addWindowMenuItem(key, name, func, visible)
+  local list = L.windowMenus[key] or {}
+  L.windowMenus[key] = list
+  local found
+  for _, item in ipairs(list) do
+    if item.name == name then
+      item.func, item.visible, found = func, visible, true
+    end
+  end
+  if not found then list[#list + 1] = {name = name, func = func, visible = visible} end
+  L.applyWindowMenu(key, L.sections[key])
+  L.applyWindowMenu(key, L.classic[key])
+end
+
 --- Undoes a border attachment a save file brought back (Adjustable's load
 -- re-attaches, and saves from before L.openMenu could hold one): the
 -- container lets go of the border and goes back into `inside`.
@@ -514,6 +541,7 @@ function L.ensureSection(key)
   s.adjLabel:setMoveCallback("MedUI.Layout.onSectionMove", key)
   L.addMenuItem(s, "Back to the dock", function() L.dockSection(key) end,
     function() return L.mode == "dock" and not L.isDocked(s) end)
+  L.applyWindowMenu(key, s)
   s.exitLabel:setClickCallback(function()
     s:hide()
     s:save()
@@ -546,6 +574,7 @@ function L.homeFor(key)
     local builder = L.builders[key]
     if not builder then return nil end
     L.classic[key] = builder()
+    L.applyWindowMenu(key, L.classic[key])
   end
   return L.classic[key]
 end

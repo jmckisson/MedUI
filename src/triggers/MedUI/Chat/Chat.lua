@@ -1,1 +1,0 @@
-MedChat.appendToChatPanel("Chat")

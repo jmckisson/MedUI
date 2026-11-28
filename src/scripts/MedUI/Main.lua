@@ -1003,6 +1003,7 @@ function MedUI.config(arg)
   -- suppress the catch-all options dump so the only output is the action's
   -- own confirmation.
   if arg == "hide" or arg == "show" or arg == "showall" or arg == "mux" or arg == "redock" or arg == "dock reset" then return end
+  if arg == "channels" or arg == "channel" or (arg and arg:match("^channel%s")) then return end
 
   -- `medui help` is handled by its dedicated alias.
   if arg == "help" then return end
@@ -1114,6 +1115,9 @@ function MedUI.help()
       {"medui mapFontSize <n>",     "Set map font size (used when auto-fit is off)"},
       {"medui mapautofit",          "Toggle auto-fitting the map font to the map window"},
       {"medui chatFontSize <n>",    "Set chat font size"},
+      {"medui channels",            "List the chat channels and where they show"},
+      {"medui channel <name> tab",  "Toggle a chat channel's own tab"},
+      {"medui channel <name> all",  "Toggle whether a chat channel shows in All"},
       {"medui mp",                  "Toggle the MultiPlay module"},
       {"medui mpgauges",            "Toggle MultiPlay gauge display mode"},
       {"medui autotheme",           "Toggle auto-detecting theme from class"},
@@ -1365,6 +1369,8 @@ function MedUI.eventHandler(event, ...)
       -- MedUI.Layout owns every map/chat/MultiPlay container (classic ones,
       -- dock sections - dragged out or not - and the dock itself).
       local layoutDeleted = MedUI.Layout and MedUI.Layout.deleteAll and MedUI.Layout.deleteAll()
+      -- the chat channel triggers (temp triggers MedChat made)
+      if MedChat and MedChat.killTriggers then MedChat.killTriggers() end
       if MedChat and MedChat.AdjCont then
         if not layoutDeleted then MedChat.AdjCont:delete() end
         MedChat.AdjCont = nil
@@ -1430,6 +1436,9 @@ MedUI.configAliases = {
   tempAlias("^medui mapautofit$", [[MedUI.config("10")]]),
   tempAlias("^medui dock$", [[MedUI.config("11")]]),
   tempAlias("^medui gaugedock$", [[MedUI.config("12")]]),
+  tempAlias("^medui channels$", [[if MedChat and MedChat.listChannels then MedChat.listChannels() end]]),
+  tempAlias("^medui channel (\\S+) (tab|all)$", [[if MedChat and MedChat.channelCommand then MedChat.channelCommand(matches[2], matches[3]) end]]),
+  tempAlias("^medui channel(?: (\\S+))?$", [[cecho("\n<DeepSkyBlue>MedUI: '<yellow>medui channel <name> tab<DeepSkyBlue>' or '<yellow>medui channel <name> all<DeepSkyBlue>' (see '<yellow>medui channels<DeepSkyBlue>')\n")]]),
   tempAlias("^medui redock$", [[if MedUI.Layout then MedUI.Layout.redockAll() end]]),
   tempAlias("^medui dock reset$", [[if MedUI.Layout then MedUI.Layout.resetSizes() end]]),
   tempAlias("^medui hide$", [[MedUI.hideUI()]]),
