@@ -796,6 +796,8 @@ function MedUI.initAffects()
       v.label:setStyleSheet([[
         border-image:url(]]..medPicImageLoc..[[);
       ]])
+      -- right-click opens the gauges window's menu
+      if MedUI.Gauges and MedUI.Gauges.hookMenu then MedUI.Gauges.hookMenu(v.label) end
       v.label:hide()
     end
   end

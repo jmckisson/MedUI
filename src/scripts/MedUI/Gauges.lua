@@ -556,11 +556,11 @@ local function ensureSection()
   s.adjLabel:setClickCallback("MedUI.Gauges.onSectionClick")
   s.adjLabel:setMoveCallback("MedUI.Gauges.onSectionMove")
   s.adjLabel:setReleaseCallback("MedUI.Gauges.onSectionRelease")
-  s:newCustomItem("Back to the bottom", function() G.redock() end)
-  s:newCustomItem("Move to the dock", function()
-    -- not from inside the menu's own click
-    tempTimer(0, function() G.setInDock(true) end)
-  end)
+  local L = MedUI.Layout
+  L.addMenuItem(s, "Back to the bottom", function() G.redock() end,
+    function() return not G.isDocked() end)
+  L.addMenuItem(s, "Move to the dock", function() G.setInDock(true) end,
+    function() return L.isDockMode() and not G.inDock() end)
 
   -- a save file Geyser cannot apply is dropped and the section goes back in
   trimSection(s)
@@ -668,6 +668,7 @@ local function buildGauges(panel)
       name = key .. "_gauge", x = 64, y = 0, width = 36, height = 20,
     }, cell)
     gauge:setValue(math.random(100), 100)
+    for _, l in ipairs({icon, number, gauge.back, gauge.front, gauge.text}) do G.hookMenu(l) end
     G.widgets[key] = {cell = cell, icon = icon, number = number, gauge = gauge, color = def.color}
   end
   G._radius, G._font, G._barFont = nil, nil, nil
@@ -712,6 +713,28 @@ local function applyGauges(lay)
       w.gauge.front:echo(gaugeText(def.key))
     end
   end
+end
+
+--- A right-click on the panel (its background, a gauge, a buff icon) opens
+-- the menu of the window holding it, as a right-click on its title bar does
+function G.openPanelMenu(label, event)
+  if hosted() or not (MedUI.Layout and MedUI.Layout.openMenu) then return end
+  local home = G.home()
+  if not (home and home.adjLabel) then return end
+  local adj = home.adjLabel
+  MedUI.Layout.openMenu(home, {
+    button = "RightButton",
+    x = label:get_x() + event.x - adj:get_x(),
+    y = label:get_y() + event.y - adj:get_y(),
+    globalX = event.globalX, globalY = event.globalY,
+  })
+end
+
+function G.hookMenu(label)
+  if not label then return end
+  label:setClickCallback(function(event)
+    if event.button == "RightButton" then G.openPanelMenu(label, event) end
+  end)
 end
 
 --- Sets a gauge's reading (used by MedUI.updateVitals)
@@ -790,6 +813,7 @@ function G.build()
     name = "MedUI Gauges Bg", x = 0, y = 0, width = "100%", height = "100%",
   }, panel)
   G.bg:setStyleSheet("background-color: black;")
+  G.hookMenu(G.bg)
   buildGauges(panel)
   -- every placing of the panel (its home resized, dragged, moved into a
   -- Muxlet pane) lays it out again
@@ -864,10 +888,7 @@ function G.syncPlacement()
     if s then
       -- the gauges are turned off with `medui gauges`, not closed
       s.exitLabel:hide()
-      s:newCustomItem("Move to the bottom", function()
-        -- not from inside the menu's own click: this deletes the section
-        tempTimer(0, function() G.setInDock(false) end)
-      end)
+      L.addMenuItem(s, "Move to the bottom", function() G.setInDock(false) end)
     end
   elseif not want and registered then
     L.unregisterExternal(G.dockKey)

@@ -296,22 +296,55 @@ local function hideMenuItems(c)
   end
 end
 
---- Opens a MedUI window's right-click menu without Adjustable's "Attach to
--- border" item, which Adjustable puts back on every right-click while a
--- container is floating. Attaching a dock section (or the gauges) to a
--- border leaves the main console squeezed with no way back; the dock is
--- where they attach. Otherwise the same as Adjustable.Container:onClick's
--- right-button branch.
+--- Adds an item to a MedUI window's right-click menu. It goes at the top
+-- level rather than in Adjustable's "Custom" submenu (newCustomItem), which
+-- Geyser shows but does not open for these windows. Shown only while
+-- visible() (optional) is true; the action runs just after the click, so it
+-- may delete the window whose menu it was.
+function L.addMenuItem(c, name, func, visible)
+  c._meduiMenu = c._meduiMenu or {}
+  for _, item in ipairs(c._meduiMenu) do
+    if item.name == name then
+      item.func, item.visible = func, visible
+      return true
+    end
+  end
+  local label = c.adjLabel
+  local ok, added = pcall(label.addMenuLabel, label, name)
+  if not ok or not added then return false end
+  local item = {name = name, func = func, visible = visible}
+  c._meduiMenu[#c._meduiMenu + 1] = item
+  label:findMenuElement(name):echo(name, "nocolor")
+  label:setMenuAction(name, function()
+    closeAllLevels(c.rCLabel)
+    tempTimer(0, function() item.func() end)
+  end)
+  return true
+end
+
+--- Opens a MedUI window's right-click menu: MedUI's own items (L.addMenuItem)
+-- that apply right now, and without Adjustable's "Attach to border", which
+-- Adjustable puts back on every right-click while a container is floating.
+-- Attaching a dock section (or the gauges) to a border leaves the main
+-- console squeezed with no way back; the dock is where they attach. With
+-- nothing to offer, no menu opens.
 function L.openMenu(c, event)
   local label = c.adjLabel
+  if not (label and label.rightClickMenu) then return end
   if c.rCLabel and table.index_of(c.rCLabel.nestedLabels, c.attLabel) then
     label:hideMenuLabel("attLabel")
   end
-  if not c.customItemsLabel.nestedLabels then
-    label:hideMenuLabel("customItemsLabel")
-  else
-    label:showMenuLabel("customItemsLabel")
+  if c.customItemsLabel then pcall(label.hideMenuLabel, label, "customItemsLabel") end
+  for _, item in ipairs(c._meduiMenu or {}) do
+    local show = true
+    if item.visible then
+      local ok, on = pcall(item.visible)
+      show = ok and on and true or false
+    end
+    if show then label:showMenuLabel(item.name) else label:hideMenuLabel(item.name) end
   end
+  local items = label.rightClickMenu.nestedLabels
+  if not (items and items[1]) then return end
   label:onRightClick(event)
 end
 
@@ -479,7 +512,8 @@ function L.ensureSection(key)
   s.adjLabel:setClickCallback("MedUI.Layout.onSectionClick", key)
   s.adjLabel:setReleaseCallback("MedUI.Layout.onSectionRelease", key)
   s.adjLabel:setMoveCallback("MedUI.Layout.onSectionMove", key)
-  s:newCustomItem("Back to the dock", function() L.dockSection(key) end)
+  L.addMenuItem(s, "Back to the dock", function() L.dockSection(key) end,
+    function() return L.mode == "dock" and not L.isDocked(s) end)
   s.exitLabel:setClickCallback(function()
     s:hide()
     s:save()
