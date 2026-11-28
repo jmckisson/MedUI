@@ -86,7 +86,7 @@ local entries = {
     tooltip = "Put windows dragged out of the dock back in (same as 'medui redock')",
     run = function() if docked() then MedUI.Layout.redockAll() end end},
   {key = "dockReset", name = "Reset Dock Sizes",
-    tooltip = "Default dock width and window heights (same as 'medui dock reset')",
+    tooltip = "Default dock width, window heights and order (same as 'medui dock reset')",
     run = function() if docked() then MedUI.Layout.resetSizes() end end},
   {key = "gaugeDock", name = "Gauges in Dock",
     tooltip = "Show the gauges in the dock instead of along the bottom (same as 'medui gaugedock')",

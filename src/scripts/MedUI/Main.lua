@@ -1142,7 +1142,7 @@ function MedUI.config(arg)
   local windowCommands = {}
   if MedUI.Layout and MedUI.Layout.supported() then
     windowCommands[#windowCommands + 1] = {"medui redock", "Put windows dragged out of the dock (and the gauges) back"}
-    windowCommands[#windowCommands + 1] = {"medui dock reset", "Default dock width and window heights"}
+    windowCommands[#windowCommands + 1] = {"medui dock reset", "Default dock width, window heights and order"}
   end
   windowCommands[#windowCommands + 1] = {"medui showall", "Re-open Map/Chat/MP windows you closed via their X"}
   for _, c in ipairs(windowCommands) do
@@ -1187,7 +1187,7 @@ function MedUI.help()
       {"medui dock",                "Docked layout on (Mudlet 5.0+); if on, put every window back in it"},
       {"medui dock off",            "Classic layout: each window floats on its own"},
       {"medui redock",              "Put windows dragged out of the dock (and the gauges) back"},
-      {"medui dock reset",          "Default dock width and window heights"},
+      {"medui dock reset",          "Default dock width, window heights and order"},
       {"medui gaugedock",           "Toggle the gauges between the dock and the bottom"},
       {"medui mux",                 "Show Muxlet integration status (embed windows in panes)"},
       {"medui mux theme",           "Switch Muxlet to the MedUI-colored 'medui' theme"},

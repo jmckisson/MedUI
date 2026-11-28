@@ -52,6 +52,96 @@ local function allKeys()
   return keys
 end
 
+-- The order the dock stacks its windows in, top to bottom. The user sets it
+-- by dragging a section within the dock or with its Move up / Move down
+-- menu items; it is saved as MedUI.options.dockOrder, which also keeps the
+-- place of a window that is gone for now (an external one unregistered, the
+-- gauges moved back to the bottom) so it comes back to the same slot.
+-- Windows the saved order does not have yet go at the bottom, in allKeys order.
+local function savedOrder()
+  local saved = MedUI.options and MedUI.options.dockOrder
+  return type(saved) == "table" and saved or {}
+end
+
+function L.dockOrder()
+  local known, seen, order = {}, {}, {}
+  local all = allKeys()
+  for _, key in ipairs(all) do known[key] = true end
+  for _, key in ipairs(savedOrder()) do
+    if known[key] and not seen[key] then
+      order[#order + 1] = key
+      seen[key] = true
+    end
+  end
+  for _, key in ipairs(all) do
+    if not seen[key] then order[#order + 1] = key end
+  end
+  return order
+end
+
+-- Saves `order` (the windows there are now, in their new order), keeping the
+-- slots of saved windows that are not there now
+local function storeOrder(order)
+  local inNew, seen, slots = {}, {}, {}
+  for _, key in ipairs(order) do inNew[key] = true end
+  for _, key in ipairs(savedOrder()) do
+    if type(key) == "string" and not seen[key] then
+      slots[#slots + 1] = key
+      seen[key] = true
+    end
+  end
+  for _, key in ipairs(order) do
+    if not seen[key] then slots[#slots + 1] = key end
+  end
+  -- the slots of the windows there now take them in their new order
+  local nextKey = 1
+  for i, key in ipairs(slots) do
+    if inNew[key] then
+      slots[i] = order[nextKey]
+      nextKey = nextKey + 1
+    end
+  end
+  MedUI.options.dockOrder = slots
+  MedUI.saveOptions(true)
+end
+
+--- Re-stacks the dock with its docked windows in `docked`'s order (the same
+-- windows as L._docked, rearranged). Hidden and floating windows keep their
+-- places in between.
+function L.setDockedOrder(docked)
+  local full, wanted, nextKey = L.dockOrder(), {}, 1
+  for _, key in ipairs(docked) do wanted[key] = true end
+  for i, key in ipairs(full) do
+    if wanted[key] then
+      full[i] = docked[nextKey]
+      nextKey = nextKey + 1
+    end
+  end
+  -- saving before the options are loaded would write the defaults over them
+  if MedUI._optionsLoaded then storeOrder(full) end
+  L.refresh()
+end
+
+--- Moves a docked window one place up (delta -1) or down (+1) the dock
+function L.moveSection(key, delta)
+  local list = {}
+  for i, k in ipairs(L._docked or {}) do list[i] = k end
+  local i = table.index_of(list, key)
+  local j = i and i + delta
+  if not (j and list[j]) then return false end
+  list[i], list[j] = list[j], list[i]
+  L.setDockedOrder(list)
+  return true
+end
+
+-- Whether a docked window has a docked neighbour above (-1) or below (+1)
+local function canMove(key, delta)
+  if L.mode ~= "dock" or not L.isDocked(L.sections[key]) then return false end
+  local list = L._docked or {}
+  local i = table.index_of(list, key)
+  return i ~= nil and list[i + delta] ~= nil
+end
+
 L.dockName = "MedUI Dock"
 L.defaultDockWidth = "30.303%" -- the same w/3.3 the classic layout reserves
 -- The strip down the dock's left edge left uncovered by the sections. All of
@@ -542,6 +632,10 @@ function L.ensureSection(key)
   s.adjLabel:setMoveCallback("MedUI.Layout.onSectionMove", key)
   L.addMenuItem(s, "Back to the dock", function() L.dockSection(key) end,
     function() return L.mode == "dock" and not L.isDocked(s) end)
+  L.addMenuItem(s, "Move up", function() L.moveSection(key, -1) end,
+    function() return canMove(key, -1) end)
+  L.addMenuItem(s, "Move down", function() L.moveSection(key, 1) end,
+    function() return canMove(key, 1) end)
   L.applyWindowMenu(key, s)
   s.exitLabel:setClickCallback(function()
     s:hide()
@@ -626,7 +720,7 @@ end
 function L.refresh()
   if L.mode ~= "dock" or not L.dock then return end
   local dock = L.dock
-  local keys = allKeys()
+  local keys = L.dockOrder()
 
   local docked, total = {}, 0
   for _, key in ipairs(keys) do
@@ -796,7 +890,7 @@ end
 function L.onSectionClick(key, event)
   local s = L.sections[key]
   if not s then return end
-  L._grab = nil
+  L._grab, L._lastGrab = nil, nil
   if event.button == "RightButton" then
     L.openMenu(s, event)
     return
@@ -833,31 +927,60 @@ end
 function L.onSectionRelease(key, event)
   local s = L.sections[key]
   if not s then return end
-  if event.button == "LeftButton" then L._grab = nil end
+  if event.button == "LeftButton" then
+    -- L.onDropped tells an edge drag (resizing) from a move (reordering) by it
+    L._lastGrab = L._grab
+    L._grab = nil
+  end
   -- raises AdjustableContainerRepositionFinish, which ends in L.onDropped
   Adjustable.Container.onRelease(s, s.adjLabel, event)
 end
 
--- `medui dock reset`: the sections' default heights and the default dock width
+-- `medui dock reset`: the sections' default heights and order, and the
+-- default dock width
 function L.resetSizes()
   L.weights = {}
   L._weightsDirty = nil
   if MedUI._optionsLoaded then
     MedUI.options.dockWeights = nil
     MedUI.options.dockWidth = nil
+    MedUI.options.dockOrder = nil
     MedUI.saveOptions(true)
   end
   if L.mode == "dock" and L.dock then
     L.dock.width = L.defaultDockWidth
     L.onDockResized()
+    L.refresh()
   end
   if MedUI.Gauges and MedUI.Gauges.resetSize then MedUI.Gauges.resetSize() end
-  cecho("\n<DeepSkyBlue>MedUI: the dock is back to its default width and section heights.\n")
+  cecho("\n<DeepSkyBlue>MedUI: the dock is back to its default width, section heights and order.\n")
 end
 
--- A drop is where a section finished leaving the dock, being shuffled inside
--- it or having an edge dragged: the dock re-stacks (snapping a shuffled one
--- back to its place) and the new state is saved straight away.
+-- The docked order a section moved within the dock asks for: it goes to the
+-- slot its middle was dropped in, among the others where they still are.
+-- nil if that is the order it had.
+local function dropOrder(key, s)
+  local list = L._docked or {}
+  if not table.index_of(list, key) then return nil end
+  local middle = s:get_y() + s:get_height() / 2
+  local order, at = {}, 1
+  for _, k in ipairs(list) do
+    if k ~= key then
+      order[#order + 1] = k
+      local o = L.sections[k]
+      if o and o:get_y() + o:get_height() / 2 < middle then at = at + 1 end
+    end
+  end
+  table.insert(order, at, key)
+  for i, k in ipairs(list) do
+    if order[i] ~= k then return order end
+  end
+  return nil
+end
+
+-- A drop is where a section finished leaving the dock, being moved inside it
+-- or having an edge dragged. One moved inside goes to the slot it was dropped
+-- in; the dock re-stacks and the new state is saved straight away.
 function L.onDropped(_, name)
   if name == L.dockName then
     L.onDockResized()
@@ -866,9 +989,15 @@ function L.onDropped(_, name)
   for _, key in ipairs(allKeys()) do
     local s = L.sections[key]
     if s and s.name == name then
-      L._grab = nil
+      local edgeDrag = L._lastGrab ~= nil
+      L._grab, L._lastGrab = nil, nil
       saveWeights()
-      L.refresh()
+      local order = not edgeDrag and L.mode == "dock" and L.isDocked(s) and dropOrder(key, s)
+      if order then
+        L.setDockedOrder(order)
+      else
+        L.refresh()
+      end
       s:save()
       return
     end
