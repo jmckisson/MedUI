@@ -1432,7 +1432,6 @@ function MedUI.eventHandler(event, ...)
       stopNamedEventHandler("MedUI", "MedUIUninstall")
       stopNamedEventHandler("MedUI", "MedLoginHandler")
       stopNamedEventHandler("MedUI", "MedClassThemeHandler")
-      stopNamedEventHandler("MedUI", "MedSendExpand")
       stopNamedEventHandler("MedUI", "MedBuffsNBars")
       stopNamedEventHandler("MedUI", "MedBuffsAdd")
       stopNamedEventHandler("MedUI", "MedBuffsRemove")
@@ -1581,72 +1580,6 @@ function MedUI.applyClassTheme()
   end
 end
 
--- Resolve an @name token to its current value by evaluating it as a Lua
--- expression. Works for plain variables (`myTarget`) and script-defined
--- namespaces (`gmcp.Char.Vitals.hp`) alike. The token is restricted to
--- word-chars and dots by the caller's pattern, so there's nothing to inject.
--- Returns nil unless it evaluates to a scalar we can drop into a command;
--- tables/functions are left untouched so we never paste a table address.
-local function resolveSendVar(name)
-  local chunk = loadstring("return " .. name)
-  if not chunk then return nil end
-  local ok, value = pcall(chunk)
-  if not ok then return nil end
-  local t = type(value)
-  if t == "string" or t == "number" or t == "boolean" then
-    return value
-  end
-  return nil
-end
-
--- Guards against the send() below re-triggering this handler in a loop if an
--- expanded value happens to contain its own '@'.
-MedUI._expandingSend = false
-
--- sysDataSendRequest handler: expands any @variable token in an outgoing
--- command into the value of the named Lua global, sends the expanded command,
--- and denies the original input. e.g. with `target = "bigDragon"`, typing
--- `kill @target` sends `kill bigDragon`. Dotted paths (`@MedUI.charName`) work
--- too. Unknown names are left untouched and the original input is allowed
--- through, so a stray '@' or an email address won't be swallowed.
-function MedUI.expandSendVariables(event, command)
-  if MedUI._expandingSend then return end
-  if type(command) ~= "string" or not command:find("@") then return end
-
-  local missing = {}
-  local expanded = command:gsub("@([%a_][%w_.]*)", function(name)
-    local value = resolveSendVar(name)
-    if value == nil then
-      missing[#missing + 1] = name
-      return "@" .. name -- leave unresolved tokens exactly as typed
-    end
-    return tostring(value)
-  end)
-
-  if #missing > 0 then
-    cecho(string.format(
-      "\n<red>MedUI: unknown send variable(s): <yellow>%s\n",
-      table.concat(missing, ", ")))
-  end
-
-  -- Nothing actually expanded (bare '@', or only unknown names), so let the
-  -- original input go to the game unchanged.
-  if expanded == command then return end
-
-  -- Order matters. denyCurrentSend() just flips a single host-wide "allow send"
-  -- flag that Mudlet checks (and resets) after this handler returns. So:
-  --   1. Set the re-entrancy guard BEFORE send() (per the sysDataSendRequest
-  --      docs) so the expanded command doesn't recurse back into here.
-  --   2. send() the expanded command FIRST, while sending is still permitted.
-  --   3. denyCurrentSend() LAST, so the deny lands on the original input only.
-  -- If we denied first, the nested send() below would consume/reset the flag
-  -- and the original would leak through to the game instead of the expansion.
-  MedUI._expandingSend = true
-  send(expanded)
-  MedUI._expandingSend = false
-  denyCurrentSend()
-end
-
 MedUI.charName = string.lower(getProfileName())
 
 local setupComplete = false
@@ -1681,5 +1614,4 @@ registerNamedEventHandler("MedUI", "MedUIUninstall", "sysUninstallPackage", "Med
 registerNamedEventHandler("MedUI", "MedLoginHandler", "gmcp.Char.Info", "MedUI.doConnectionSetup")
 registerNamedEventHandler("MedUI", "MedClassThemeHandler", "gmcp.Char.Info", "MedUI.applyClassTheme")
 registerNamedEventHandler("MedUI", "MedConnectHandler", "sysConnectionEvent", "MedUI.eventHandler")
-registerNamedEventHandler("MedUI", "MedSendExpand", "sysDataSendRequest", "MedUI.expandSendVariables")
 
