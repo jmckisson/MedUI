@@ -19,6 +19,17 @@ local function dialogHeight()
 end
 local SIDE_PAD = 18
 
+-- The dialog's size relative to its natural one (the pixel sizes above).
+-- Every position, size and font goes through px()/pt(), so the whole dialog
+-- scales together. You choose it by dragging the bottom-right corner (saved
+-- as options.optionsDialogScale); it shrinks further when it would not fit
+-- the Mudlet window.
+local MIN_SCALE, MAX_SCALE = 0.5, 1.5
+local GRIP = 12
+local S = 1
+local function px(n) return math.floor(n * S + 0.5) end
+local function pt(n) return math.max(6, math.floor(n * S + 0.5)) end
+
 local function panelCSS(t)
   return string.format([[
     background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
@@ -113,19 +124,27 @@ local function valueDisplayCSS()
 end
 
 local function closeXCSS()
-  return [[
+  return string.format([[
     background-color: transparent;
     border: 1px solid transparent;
-    border-radius: 14px;
-  ]]
+    border-radius: %dpx;
+  ]], px(14))
 end
 
 local function closeXHoverCSS()
-  return [[
+  return string.format([[
     background-color: rgba(255, 60, 60, 180);
     border: 1px solid #ffaaaa;
-    border-radius: 14px;
-  ]]
+    border-radius: %dpx;
+  ]], px(14))
+end
+
+-- the resize grip: a small triangle in the bottom-right corner
+local function gripCSS(t)
+  return string.format([[
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+      stop:0 transparent, stop:0.5 transparent, stop:0.51 %s, stop:1 %s);
+  ]], t.accent, t.accent)
 end
 
 local function swatchCSS(hex)
@@ -142,10 +161,10 @@ local function cmdLineCSS(t)
     color: #ffffff;
     border: 1px solid %s;
     border-radius: 4px;
-    padding: 2px 6px;
+    padding: %dpx %dpx;
     font-family: 'Bitstream Vera Sans';
-    font-size: 10pt;
-  }]], t.accent)
+    font-size: %dpt;
+  }]], t.accent, px(2), px(6), pt(10))
 end
 
 local function htmlLabel(text, sizePt, color, align, bold)
@@ -155,7 +174,7 @@ local function htmlLabel(text, sizePt, color, align, bold)
   local weight = bold and "font-weight: bold;" or ""
   local style = string.format(
     "font-family: 'Bitstream Vera Sans'; color: %s; font-size: %dpt; %s",
-    color, sizePt, weight)
+    color, pt(sizePt), weight)
   return string.format([[<div align="%s" style="%s">%s</div>]], align, style, text)
 end
 
@@ -256,22 +275,24 @@ local function setHoverable(label, normalCSS, hoverCSS)
   end)
 end
 
-local function buildBaseRow(parent, yPx, key, label)
+-- Row builders take and return natural (unscaled) sizes, and scale them
+-- with px() as they place things
+local function buildBaseRow(parent, y, key, label)
   local rowBgHeight = ROW_HEIGHT - 6
   local ctlHeight = 20
   local ctlY = math.floor((rowBgHeight - ctlHeight) / 2)
 
   local rowBg = Geyser.Label:new({
     name = "MedUIOptRow_" .. key,
-    x = SIDE_PAD, y = yPx,
-    width = DIALOG_WIDTH - (SIDE_PAD * 2), height = rowBgHeight,
+    x = px(SIDE_PAD), y = px(y),
+    width = px(DIALOG_WIDTH - (SIDE_PAD * 2)), height = px(rowBgHeight),
   }, parent)
   rowBg:setStyleSheet(rowCSS())
 
   local nameLabel = Geyser.Label:new({
     name = "MedUIOptName_" .. key,
-    x = 12, y = 0,
-    width = 360, height = "100%",
+    x = px(12), y = 0,
+    width = px(360), height = "100%",
   }, rowBg)
   nameLabel:setStyleSheet([[
     background-color: transparent;
@@ -283,9 +304,9 @@ local function buildBaseRow(parent, yPx, key, label)
   return rowBg, rowBgHeight, ctlHeight, ctlY
 end
 
-local function buildThemeRow(parent, yPx)
+local function buildThemeRow(parent, y)
   local row = {type = "theme", key = "theme"}
-  local rowBg, _, ctlHeight, ctlY = buildBaseRow(parent, yPx, "theme", "Color Theme")
+  local rowBg, _, ctlHeight, ctlY = buildBaseRow(parent, y, "theme", "Color Theme")
 
   local btnW = 22
   local swatchW = 16
@@ -295,8 +316,8 @@ local function buildThemeRow(parent, yPx)
 
   local prev = Geyser.Label:new({
     name = "MedUIOptThemePrev",
-    x = startX, y = ctlY,
-    width = btnW, height = ctlHeight,
+    x = px(startX), y = px(ctlY),
+    width = px(btnW), height = px(ctlHeight),
   }, rowBg)
   prev:echo(htmlLabel("&#9664;", 9, "#ffffff", "center", true))
   prev:setClickCallback("MedUI.OptionsDialog.onThemeStep", -1)
@@ -306,23 +327,23 @@ local function buildThemeRow(parent, yPx)
 
   local swatch = Geyser.Label:new({
     name = "MedUIOptThemeSwatch",
-    x = startX + btnW + 4, y = ctlY + 2,
-    width = swatchW, height = ctlHeight - 4,
+    x = px(startX + btnW + 4), y = px(ctlY + 2),
+    width = px(swatchW), height = px(ctlHeight - 4),
   }, rowBg)
   swatch:setStyleSheet(swatchCSS(theme.accent))
 
   local nameLabel = Geyser.Label:new({
     name = "MedUIOptThemeName",
-    x = startX + btnW + 4 + swatchW + 4, y = ctlY,
-    width = nameW, height = ctlHeight,
+    x = px(startX + btnW + 4 + swatchW + 4), y = px(ctlY),
+    width = px(nameW), height = px(ctlHeight),
   }, rowBg)
   nameLabel:setStyleSheet(valueDisplayCSS())
   nameLabel:echo(htmlLabel(theme.label, 10, "#ffffff", "center", true))
 
   local next_ = Geyser.Label:new({
     name = "MedUIOptThemeNext",
-    x = startX + btnW + 4 + swatchW + 4 + nameW + 4, y = ctlY,
-    width = btnW, height = ctlHeight,
+    x = px(startX + btnW + 4 + swatchW + 4 + nameW + 4), y = px(ctlY),
+    width = px(btnW), height = px(ctlHeight),
   }, rowBg)
   next_:echo(htmlLabel("&#9654;", 9, "#ffffff", "center", true))
   next_:setClickCallback("MedUI.OptionsDialog.onThemeStep", 1)
@@ -331,9 +352,9 @@ local function buildThemeRow(parent, yPx)
   return row
 end
 
-local function buildColorRow(parent, yPx)
+local function buildColorRow(parent, y)
   local row = {type = "color", key = "customColor"}
-  local rowBg, _, ctlHeight, ctlY = buildBaseRow(parent, yPx, "customColor", "Custom Color (hex)")
+  local rowBg, _, ctlHeight, ctlY = buildBaseRow(parent, y, "customColor", "Custom Color (hex)")
 
   local swatchW = 16
   local inputW = 110
@@ -345,15 +366,15 @@ local function buildColorRow(parent, yPx)
 
   local swatch = Geyser.Label:new({
     name = "MedUIOptColorSwatch",
-    x = startX, y = ctlY + 2,
-    width = swatchW, height = ctlHeight - 4,
+    x = px(startX), y = px(ctlY + 2),
+    width = px(swatchW), height = px(ctlHeight - 4),
   }, rowBg)
   swatch:setStyleSheet(swatchCSS(current))
 
   local input = Geyser.CommandLine:new({
     name = "MedUIOptColorInput",
-    x = startX + swatchW + 4, y = ctlY,
-    width = inputW, height = ctlHeight,
+    x = px(startX + swatchW + 4), y = px(ctlY),
+    width = px(inputW), height = px(ctlHeight),
   }, rowBg)
   input:setStyleSheet(cmdLineCSS(theme))
   input:print(current)
@@ -363,17 +384,17 @@ local function buildColorRow(parent, yPx)
   return row
 end
 
-local function buildRow(parent, yPx, option)
+local function buildRow(parent, y, option)
   local row = {type = option.type, key = option.key}
-  local rowBg, _, ctlHeight, ctlY = buildBaseRow(parent, yPx, option.key, option.label)
+  local rowBg, _, ctlHeight, ctlY = buildBaseRow(parent, y, option.key, option.label)
 
   if option.type == "toggle" then
     local on = MedUI.options[option.key] and true or false
     local toggleW = 64
     local toggle = Geyser.Label:new({
       name = "MedUIOptToggle_" .. option.key,
-      x = -(toggleW + 12), y = ctlY,
-      width = toggleW, height = ctlHeight,
+      x = px(-(toggleW + 12)), y = px(ctlY),
+      width = px(toggleW), height = px(ctlHeight),
     }, rowBg)
     toggle:setStyleSheet(on and toggleOnCSS() or toggleOffCSS())
     toggle.onState = on
@@ -394,8 +415,8 @@ local function buildRow(parent, yPx, option)
 
     local minus = Geyser.Label:new({
       name = "MedUIOptMinus_" .. option.key,
-      x = startX, y = ctlY,
-      width = btnW, height = ctlHeight,
+      x = px(startX), y = px(ctlY),
+      width = px(btnW), height = px(ctlHeight),
     }, rowBg)
     minus:echo(htmlLabel("&#8722;", 11, "#ffffff", "center", true))
     minus:setClickCallback("MedUI.OptionsDialog.onStep", option.key, -1)
@@ -403,16 +424,16 @@ local function buildRow(parent, yPx, option)
 
     local valueLabel = Geyser.Label:new({
       name = "MedUIOptValue_" .. option.key,
-      x = startX + btnW + 2, y = ctlY,
-      width = valW, height = ctlHeight,
+      x = px(startX + btnW + 2), y = px(ctlY),
+      width = px(valW), height = px(ctlHeight),
     }, rowBg)
     valueLabel:setStyleSheet(valueDisplayCSS())
     valueLabel:echo(htmlLabel(tostring(MedUI.options[option.key]), 10, "#ffffff", "center", true))
 
     local plus = Geyser.Label:new({
       name = "MedUIOptPlus_" .. option.key,
-      x = startX + btnW + valW + 4, y = ctlY,
-      width = btnW, height = ctlHeight,
+      x = px(startX + btnW + valW + 4), y = px(ctlY),
+      width = px(btnW), height = px(ctlHeight),
     }, rowBg)
     plus:echo(htmlLabel("+", 11, "#ffffff", "center", true))
     plus:setClickCallback("MedUI.OptionsDialog.onStep", option.key, 1)
@@ -424,7 +445,7 @@ local function buildRow(parent, yPx, option)
   return row
 end
 
-local function buildColumnVisibilityRow(parent, yPx)
+local function buildColumnVisibilityRow(parent, y)
   -- Custom row: a label across the top, then a horizontal strip of mini
   -- toggle buttons (one per MultiPlay column). Each button is green when
   -- the column is visible, red when hidden.
@@ -433,15 +454,15 @@ local function buildColumnVisibilityRow(parent, yPx)
 
   local rowBg = Geyser.Label:new({
     name = "MedUIOptRow_mpColumns",
-    x = SIDE_PAD, y = yPx,
-    width = DIALOG_WIDTH - (SIDE_PAD * 2), height = rowBgHeight,
+    x = px(SIDE_PAD), y = px(y),
+    width = px(DIALOG_WIDTH - (SIDE_PAD * 2)), height = px(rowBgHeight),
   }, parent)
   rowBg:setStyleSheet(rowCSS())
 
   local nameLabel = Geyser.Label:new({
     name = "MedUIOptName_mpColumns",
-    x = 12, y = 4,
-    width = DIALOG_WIDTH - (SIDE_PAD * 2) - 24, height = 18,
+    x = px(12), y = px(4),
+    width = px(DIALOG_WIDTH - (SIDE_PAD * 2) - 24), height = px(18),
   }, rowBg)
   nameLabel:setStyleSheet([[
     background-color: transparent;
@@ -468,12 +489,12 @@ local function buildColumnVisibilityRow(parent, yPx)
     local btnsThisRow = math.min(count - ((rowIdx - 1) * perRow), perRow)
     local thisRowW = (btnsThisRow * btnW) + ((btnsThisRow - 1) * gap)
     local rowStartX = math.floor((DIALOG_WIDTH - (SIDE_PAD * 2) - thisRowW) / 2)
-    local x = rowStartX + ((posInRow - 1) * (btnW + gap))
-    local y = btnY0 + ((rowIdx - 1) * (btnH + rowGap))
+    local bx = rowStartX + ((posInRow - 1) * (btnW + gap))
+    local by = btnY0 + ((rowIdx - 1) * (btnH + rowGap))
     local btn = Geyser.Label:new({
       name = "MedUIOptCol_" .. col.key,
-      x = x, y = y,
-      width = btnW, height = btnH,
+      x = px(bx), y = px(by),
+      width = px(btnW), height = px(btnH),
     }, rowBg)
     local visible = not (MedUI.options.mpHiddenColumns and MedUI.options.mpHiddenColumns[col.key])
     btn.onState = visible
@@ -522,6 +543,7 @@ function Dialog.close()
   Dialog.panel = nil
   Dialog.rows = {}
   Dialog.dragging = false
+  Dialog.resizing, Dialog.pendingScale = nil, nil
   Dialog.isOpen = false
 end
 
@@ -530,7 +552,7 @@ end
 function Dialog.onTitleClick(event)
   if not event or not Dialog.panel then return end
   -- Skip when the click lands on the close X (last ~50px of the title).
-  if event.x and event.x > DIALOG_WIDTH - 50 then return end
+  if event.x and event.x > Dialog.panel:get_width() - px(50) then return end
   -- Left-button only.
   if event.button and event.button ~= "LeftButton" then return end
   Dialog.dragging = true
@@ -549,15 +571,66 @@ function Dialog.onTitleMove(event)
   local newY = event.globalY - (Dialog.dragOffsetY or 0)
   if newX < 0 then newX = 0 end
   if newY < 0 then newY = 0 end
-  if newX > sw - DIALOG_WIDTH then newX = sw - DIALOG_WIDTH end
-  local h = Dialog.height or dialogHeight()
+  if newX > sw - Dialog.panel:get_width() then newX = sw - Dialog.panel:get_width() end
+  local h = Dialog.panel:get_height()
   if newY > sh - h then newY = sh - h end
   Dialog.panel:move(newX, newY)
 end
 
+-- Corner-grip resizing. While dragging, only the panel's outline follows
+-- the cursor (keeping its shape); on release the contents are rebuilt at
+-- the new scale, which is saved.
+
+-- The scale a drag to w x h pixels asks for, kept within MIN..MAX_SCALE and
+-- to what fits in the Mudlet window from where the panel is
+local function dragScale(w, h)
+  local sw, sh = getMainWindowSize()
+  local x, y = Dialog.panel:get_x(), Dialog.panel:get_y()
+  local s = math.min(w / DIALOG_WIDTH, h / dialogHeight())
+  local fit = math.min((sw - x) / DIALOG_WIDTH, (sh - y) / dialogHeight())
+  return math.min(fit, math.max(MIN_SCALE, math.min(MAX_SCALE, s)))
+end
+
+function Dialog.onGripClick(event)
+  if not (event and Dialog.panel) then return end
+  if event.button and event.button ~= "LeftButton" then return end
+  Dialog.resizing = {
+    x = event.globalX, y = event.globalY,
+    w = Dialog.panel:get_width(), h = Dialog.panel:get_height(),
+  }
+end
+
+function Dialog.onGripMove(event)
+  local r = Dialog.resizing
+  if not (r and event and Dialog.panel) then return end
+  local s = dragScale(r.w + event.globalX - r.x, r.h + event.globalY - r.y)
+  Dialog.pendingScale = s
+  Dialog.panel:resize(math.floor(DIALOG_WIDTH * s + 0.5), math.floor(dialogHeight() * s + 0.5))
+end
+
+function Dialog.onGripRelease()
+  local s = Dialog.pendingScale
+  Dialog.resizing, Dialog.pendingScale = nil, nil
+  if not s then return end
+  MedUI.options.optionsDialogScale = math.floor(s * 100 + 0.5) / 100
+  MedUI.saveOptions(true)
+  -- not from inside the grip's own callback: the rebuild deletes the grip
+  tempTimer(0, function() Dialog.reopen() end)
+end
+
+-- The scale the dialog opens at: the one you chose, shrunk to fit the
+-- Mudlet window
+local function openScale(sw, sh)
+  local want = tonumber(MedUI.options and MedUI.options.optionsDialogScale) or 1
+  want = math.max(MIN_SCALE, math.min(MAX_SCALE, want))
+  local fit = math.min((sw - 20) / DIALOG_WIDTH, (sh - 20) / dialogHeight())
+  return math.max(0.3, math.min(want, fit))
+end
+
 local function eatClick() end
 
-function Dialog.open()
+-- pos (optional): where to put the panel's top-left corner; centred otherwise
+function Dialog.open(pos)
   if Dialog.isOpen then
     Dialog.close()
     return
@@ -566,9 +639,18 @@ function Dialog.open()
   local theme = MedUI.getTheme()
 
   local sw, sh = getMainWindowSize()
-  local dx = math.floor((sw - DIALOG_WIDTH) / 2)
-  Dialog.height = dialogHeight()
-  local dy = math.max(0, math.floor((sh - Dialog.height) / 2))
+  S = openScale(sw, sh)
+  local width = px(DIALOG_WIDTH)
+  Dialog.height = px(dialogHeight())
+  local dx, dy
+  if type(pos) == "table" and pos.x and pos.y then
+    dx, dy = pos.x, pos.y
+  else
+    dx = math.floor((sw - width) / 2)
+    dy = math.floor((sh - Dialog.height) / 2)
+  end
+  dx = math.max(0, math.min(dx, sw - width))
+  dy = math.max(0, math.min(dy, sh - Dialog.height))
 
   Dialog.backdrop = Geyser.Label:new({
     name = "MedUIOptBackdrop",
@@ -581,7 +663,7 @@ function Dialog.open()
   Dialog.panel = Geyser.Label:new({
     name = "MedUIOptPanel",
     x = dx, y = dy,
-    width = DIALOG_WIDTH, height = Dialog.height,
+    width = width, height = Dialog.height,
   }, Dialog.backdrop)
   Dialog.panel:setStyleSheet(panelCSS(theme))
   Dialog.panel:setClickCallback(eatClick)
@@ -589,7 +671,7 @@ function Dialog.open()
   local title = Geyser.Label:new({
     name = "MedUIOptTitle",
     x = 0, y = 0,
-    width = "100%", height = TITLE_HEIGHT,
+    width = "100%", height = px(TITLE_HEIGHT),
   }, Dialog.panel)
   title:setStyleSheet(titleCSS(theme))
   title:echo(htmlLabel("MedUI Options &mdash; v" .. tostring(MedUI.version), 12, "#ffd9a0", "center", true))
@@ -599,8 +681,8 @@ function Dialog.open()
 
   local closeX = Geyser.Label:new({
     name = "MedUIOptCloseX",
-    x = -36, y = 8,
-    width = 28, height = 28,
+    x = px(-36), y = px(8),
+    width = px(28), height = px(28),
   }, title)
   closeX:setStyleSheet(closeXCSS())
   closeX:echo(htmlLabel("&#10006;", 10, "#ffaaaa", "center", true))
@@ -612,9 +694,9 @@ function Dialog.open()
   local startY = ROWS_TOP
   local nextY = startY
   for i, option in ipairs(options) do
-    local yPx = startY + ((i - 1) * ROW_HEIGHT)
-    Dialog.rows[option.key] = buildRow(Dialog.panel, yPx, option)
-    nextY = yPx + ROW_HEIGHT
+    local y = startY + ((i - 1) * ROW_HEIGHT)
+    Dialog.rows[option.key] = buildRow(Dialog.panel, y, option)
+    nextY = y + ROW_HEIGHT
   end
 
   Dialog.rows.mpColumns = buildColumnVisibilityRow(Dialog.panel, nextY)
@@ -622,6 +704,19 @@ function Dialog.open()
 
   Dialog.rows.theme = buildThemeRow(Dialog.panel, nextY)
   Dialog.rows.customColor = buildColorRow(Dialog.panel, nextY + ROW_HEIGHT)
+
+  -- the resize grip, in the margin below the last row
+  local grip = Geyser.Label:new({
+    name = "MedUIOptGrip",
+    x = -px(GRIP + 4), y = -px(GRIP + 4),
+    width = px(GRIP), height = px(GRIP),
+  }, Dialog.panel)
+  grip:setStyleSheet(gripCSS(theme))
+  pcall(grip.setToolTip, grip, "Drag to resize")
+  pcall(grip.setCursor, grip, "ResizeTopLeft")
+  grip:setClickCallback("MedUI.OptionsDialog.onGripClick")
+  grip:setMoveCallback("MedUI.OptionsDialog.onGripMove")
+  grip:setReleaseCallback("MedUI.OptionsDialog.onGripRelease")
 
   Dialog.backdrop:show()
   Dialog.isOpen = true
@@ -631,10 +726,12 @@ function Dialog.toggle()
   if Dialog.isOpen then Dialog.close() else Dialog.open() end
 end
 
+-- rebuilds an open dialog where it is
 function Dialog.reopen()
   if Dialog.isOpen then
+    local pos = Dialog.panel and {x = Dialog.panel:get_x(), y = Dialog.panel:get_y()}
     Dialog.close()
-    Dialog.open()
+    Dialog.open(pos)
   end
 end
 
