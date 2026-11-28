@@ -59,9 +59,10 @@ L.defaultDockWidth = "30.303%" -- the same w/3.3 the classic layout reserves
 -- only resize the dock, never move it.
 L.gripWidth = 6
 
--- The least height dragging the line between two docked sections leaves either
--- of them: the title row and a line or two of text
-L.minSectionHeight = 40
+-- The least height a docked section gets, from dragging the line between two
+-- of them or from the stacking (L.refresh): the title row and a couple of
+-- lines of text, so none of them ends up looking hidden
+L.minSectionHeight = 70
 
 -- Each section's default share of the dock when all are docked and visible;
 -- dragging the line between two sections changes theirs (see L.weight).
@@ -587,6 +588,36 @@ local function pct(n)
   return string.format("%.4f%%", n)
 end
 
+--- Each docked section's height in pixels, top to bottom: its share of the
+-- dock by weight, but never under L.minSectionHeight, the others sharing what
+-- is left by their weights. That way a section dragged small on a big screen,
+-- or saved small, still shows its title and a couple of lines on a laptop.
+-- nil when the dock has no height yet or no room for every minimum, and the
+-- plain weight shares are used.
+function L.sectionHeights(keys, insideHeight)
+  local n, min = #keys, L.minSectionHeight
+  if n == 0 or not insideHeight or insideHeight < n * min then return nil end
+  local heights, held = {}, {}
+  -- each pass holds at the minimum whatever fell under it; at most n of them
+  for _ = 1, n + 1 do
+    local free, freeWeight = insideHeight, 0
+    for i, key in ipairs(keys) do
+      if held[i] then free = free - min else freeWeight = freeWeight + L.weight(key) end
+    end
+    local more = false
+    for i, key in ipairs(keys) do
+      if held[i] then
+        heights[i] = min
+      else
+        heights[i] = free * L.weight(key) / freeWeight
+        if heights[i] < min then held[i], more = true, true end
+      end
+    end
+    if not more then return heights end
+  end
+  return heights
+end
+
 -- Stacks the sections still in the dock, top to bottom (built-ins in L.order,
 -- then external windows), sharing the dock's height by L.weight. Each section's
 -- visibility is worked out from the options rather than read back from
@@ -622,9 +653,11 @@ function L.refresh()
     end
   end
 
+  local insideHeight = dock.Inside:get_height()
+  local heights = L.sectionHeights(docked, insideHeight)
   local y = 0
-  for _, key in ipairs(docked) do
-    local share = L.weight(key) / total * 100
+  for i, key in ipairs(docked) do
+    local share = heights and (heights[i] / insideHeight * 100) or (L.weight(key) / total * 100)
     local s = L.sections[key]
     s:move("0%", pct(y))
     s:resize("100%", pct(share))

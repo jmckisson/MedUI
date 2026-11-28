@@ -3,6 +3,24 @@ MPWindow.gaugeFrames = MPWindow.gaugeFrames or {}
 MPWindow.groupVersion = MPWindow.groupVersion or 0
 MPWindow.pendingUpdateTimer = nil
 
+-- The window's font size (MedUI.options.mpFontSize; 13, or 10 on a small
+-- screen, by default - see MedUI.loadOptions). The text view uses it as is;
+-- gauge mode scales its fonts, row heights and fixed column widths by
+-- size / BASE_FONT, so 13 looks as it always has.
+local BASE_FONT = 13
+local function fontSize()
+    local size = tonumber(MedUI and MedUI.options and MedUI.options.mpFontSize) or BASE_FONT
+    return math.max(6, math.min(24, size))
+end
+-- a gauge-mode pixel size, scaled
+local function spx(n)
+    return math.max(1, math.floor(n * fontSize() / BASE_FONT + 0.5))
+end
+-- a gauge-mode font size, scaled
+local function sfont(n)
+    return math.max(6, math.floor(n * fontSize() / BASE_FONT + 0.5))
+end
+
 -- Bumped whenever group membership changes; per-frame menus are rebuilt only
 -- when their cached version differs.
 function MPWindow.invalidateMenus()
@@ -27,8 +45,13 @@ end
     -- layout (MedUI.Layout, Mudlet 5.0+) the window lives in a dock section
     -- instead and this is only built if the user switches back to classic.
     local function buildClassicMPWindow()
+        -- Map and chat share the right edge, so by default this sits at the
+        -- main window's top left, sized to the screen rather than Geyser's
+        -- fixed 300x200. A saved position (autoLoad) wins.
         local win = Adjustable.Container:new({
             name = "MultiPlay Stats",
+            x = "10px", y = "10px",
+            width = "30%", height = "25%",
         })
         win:setTitle("MultiPlay Stats")
         if MedUI and MedUI.persistOnClose then MedUI.persistOnClose(win) end
@@ -51,7 +74,7 @@ end
         autoWrap = false,
         color = "black",
         scrollBar = false,
-        fontSize = 13,
+        fontSize = fontSize(),
     }, MPWindow.window)
 --end)
 
@@ -594,7 +617,7 @@ function MPWindow.setupGaugeHeader()
     MPWindow.headerRow = Geyser.HBox:new({
         name = "MPHeaderRow",
         x = 0, y = 0,
-        width = "100%", height = headerHeight,
+        width = "100%", height = spx(headerHeight),
     }, MPWindow.gaugeContainer)
 
     for _, col in ipairs(MPWindow.columnDefs) do
@@ -603,9 +626,9 @@ function MPWindow.setupGaugeHeader()
             local cell = Geyser.Label:new({
                 name = cellName,
                 h_policy = colHPolicy(col),
-                width = col.gaugeWidth, height = headerHeight,
+                width = spx(col.gaugeWidth), height = spx(headerHeight),
             }, MPWindow.headerRow)
-            cell:setFontSize(9)
+            cell:setFontSize(sfont(9))
             local key = col.key
             cell:setClickCallback(function() MPWindow.cycleSort(key) end)
             MPWindow.headerCells[col.key] = cell
@@ -714,19 +737,20 @@ end
 local function buildColumnCell(col, row, frameName, player, frameIndex)
     if colHidden(col.key) then return nil end
     local cellName = frameName .. "_" .. col.key
-    local width = col.gaugeWidth
+    local width = spx(col.gaugeWidth)
     local policy = colHPolicy(col)
 
     if col.cellKind == "name" then
         local label = Geyser.Label:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         label:setStyleSheet(col.style)
         label:echo(player.name, "white", "l")
-        label:setFontSize(10)
+        label:setFontSize(sfont(10))
         return label, {shownName = player.name}
 
     elseif col.cellKind == "hpGauge" then
         local gauge = Geyser.Gauge:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         gauge.back:setStyleSheet(backStyleSheet)
+        gauge:setFontSize(sfont(8)) -- Geyser's default label size, scaled
         local band = getGaugeBand(player.hp, player.maxHp)
         local info = gaugeBands[band]
         gauge.front:setStyleSheet(info.sheet)
@@ -746,6 +770,7 @@ local function buildColumnCell(col, row, frameName, player, frameIndex)
     elseif col.cellKind == "manaGauge" then
         local gauge = Geyser.Gauge:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         gauge.back:setStyleSheet(backStyleSheet)
+        gauge:setFontSize(sfont(8)) -- Geyser's default label size, scaled
         local band = getGaugeBand(player.mana, player.maxMana)
         local info = gaugeBands[band]
         gauge.front:setStyleSheet(info.sheet)
@@ -757,35 +782,35 @@ local function buildColumnCell(col, row, frameName, player, frameIndex)
         local label = Geyser.Label:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         label:setStyleSheet(col.style)
         label:echo(tostring(player.mv), getBandLabelColor(player.mv, player.maxMv), "c")
-        label:setFontSize(9)
+        label:setFontSize(sfont(9))
         return label, {shownMv = player.mv, shownMaxMv = player.maxMv}
 
     elseif col.cellKind == "brLabel" then
         local label = Geyser.Label:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         label:setStyleSheet(col.style)
         label:echo(tostring(player.br), getBandLabelColor(player.br, 100), "c")
-        label:setFontSize(9)
+        label:setFontSize(sfont(9))
         return label, {shownBr = player.br}
 
     elseif col.cellKind == "buffLabel" then
         local label = Geyser.Label:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         label:setStyleSheet(col.style)
         label:echo(buffGaugeHtml(player), "white", "c")
-        label:setFontSize(8)
+        label:setFontSize(sfont(8))
         return label, {shownBuffs = buffTextState(player)}
 
     elseif col.cellKind == "classLabel" then
         local label = Geyser.Label:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         label:setStyleSheet(col.style)
         label:echo(tostring(player.class), "cyan", "c")
-        label:setFontSize(9)
+        label:setFontSize(sfont(9))
         return label, {shownClass = player.class}
 
     elseif col.cellKind == "levelLabel" then
         local label = Geyser.Label:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         label:setStyleSheet(col.style)
         label:echo(tostring(player.level), "yellow", "c")
-        label:setFontSize(9)
+        label:setFontSize(sfont(9))
         return label, {shownLevel = player.level}
 
     elseif col.cellKind == "groupLabel" then
@@ -793,7 +818,7 @@ local function buildColumnCell(col, row, frameName, player, frameIndex)
         label:setStyleSheet(col.style)
         local groupName = MPWindow.getPlayerGroup(player.name)
         label:echo(groupName, "orange", "c")
-        label:setFontSize(9)
+        label:setFontSize(sfont(9))
         return label, {shownGroup = groupName}
     end
 end
@@ -809,13 +834,13 @@ function MPWindow.buildPlayerFrame(index, player)
         return
     end
 
-    local yPos = headerHeight + (index - 1) * rowHeight
+    local yPos = spx(headerHeight) + (index - 1) * spx(rowHeight)
 
     -- Row container (HBox for horizontal layout)
     local row = Geyser.HBox:new({
         name = frameName,
         x = 0, y = yPos,
-        width = "100%", height = rowHeight,
+        width = "100%", height = spx(rowHeight),
     }, MPWindow.gaugeContainer)
 
     local frame = {
@@ -1138,6 +1163,20 @@ function MPWindow.Update()
 end
 
 
+--- Applies the font size option (MedUI.options.mpFontSize): resizes the text
+--- console and rebuilds the gauge view at the new scale. Does nothing if the
+--- size is the one already showing.
+function MPWindow.applyFontSize()
+    local size = fontSize()
+    if MPWindow._appliedFontSize == size then return end
+    MPWindow._appliedFontSize = size
+    if MPWindow.console then MPWindow.console:setFontSize(size) end
+    MPWindow.rebuildGaugeHeader()
+    MPWindow.rebuildGaugeFrames()
+    MPWindow.Update()
+end
+
+
 --- Switch display mode
 function MPWindow.setDisplayMode(gaugeMode)
     if not MPWindow.console then return end
@@ -1157,3 +1196,7 @@ end
 
 
 registerNamedEventHandler("MultiPlay", "WindowUpdate", "MultiPlayConsoleUpdate", MPWindow.queueUpdate)
+
+-- A reload of this script keeps the console it already made; bring it to the
+-- saved size (MedUI.loadOptions does this too, once the options are in)
+if MedUI and MedUI._optionsLoaded then MPWindow.applyFontSize() end

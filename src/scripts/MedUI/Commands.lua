@@ -80,7 +80,7 @@ local entries = {
     tooltip = "Re-open the Map, Chat and MultiPlay windows you closed (same as 'medui showall')",
     run = function() MedUI.showAll() end},
   {key = "dock", name = "Docked Layout",
-    tooltip = "Keep the Map, Chat and MultiPlay windows in one dock on the right (same as 'medui dock')",
+    tooltip = "Keep the Map, Chat and MultiPlay windows in one dock on the right (same as 'medui dock' / 'medui dock off')",
     run = function() toggleOption("useDock") end},
   {key = "redock", name = "Redock Windows",
     tooltip = "Put windows dragged out of the dock back in (same as 'medui redock')",

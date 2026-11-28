@@ -477,6 +477,40 @@ function MedUI.applyThemeToAllAdjContainers(force)
   if MedUI.Mux and MedUI.Mux.syncTheme then MedUI.Mux.syncTheme() end
 end
 
+--- Says which layout is on, so a toggle never leaves people guessing.
+-- already: the command asked for the layout that was on anyway
+function MedUI.dockStateMessage(already)
+  if not (MedUI.Layout and MedUI.Layout.supported()) then
+    cecho("\n<DeepSkyBlue>MedUI: you are on the <green>classic layout<DeepSkyBlue> (the docked layout needs Mudlet 5.0 or later).\n")
+  elseif MedUI.options.useDock then
+    cecho(string.format("\n<DeepSkyBlue>MedUI: docked layout %s<green>ON<DeepSkyBlue> - the map, chat and MultiPlay windows share the dock on the right. '<yellow>medui dock off<DeepSkyBlue>' switches to the classic layout.\n",
+      already and "is already " or ""))
+  else
+    cecho(string.format("\n<DeepSkyBlue>MedUI: docked layout %s<red>OFF<DeepSkyBlue> - classic layout, each window floats on its own. '<yellow>medui dock<DeepSkyBlue>' turns the dock back on.\n",
+      already and "is already " or ""))
+  end
+end
+
+--- `medui dock` (on = true) and `medui dock off`: turns the docked layout on
+-- or off and says so. With it on already, `medui dock` puts every window
+-- (and the gauges) back in it, which is what people reach for it to do.
+function MedUI.dockCommand(on)
+  if not (MedUI.Layout and MedUI.Layout.supported()) then
+    MedUI.dockStateMessage()
+    return
+  end
+  if (MedUI.options.useDock and true or false) == on then
+    if on then MedUI.Layout.redockAll() end
+    MedUI.dockStateMessage(true)
+    return
+  end
+  MedUI.options.useDock = on
+  MedUI.reconfigure()
+  MedUI.saveOptions(true)
+  if MedUI.OptionsDialog and MedUI.OptionsDialog.refreshRow then MedUI.OptionsDialog.refreshRow("useDock") end
+  MedUI.dockStateMessage()
+end
+
 -- Canonical options definition. Read by both MedUI.config() (text mode)
 -- and MedUI.OptionsDialog (GUI). Keep this as the single source of truth.
 MedUI.optionsList = {
@@ -525,17 +559,30 @@ MedUI.optionsList = {
       if MedUI.options.useDock and not (MedUI.Layout and MedUI.Layout.supported()) then
         MedUI.options.useDock = false
         cecho("\n<red>MedUI: the docked layout needs Mudlet 5.0 or later.\n")
+        return
       end
+      MedUI.dockStateMessage()
     end,
-    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui dock<white>' to toggle"},
+    helpKey = "<white>'<yellow>medui %d<white>' to toggle, or '<yellow>medui dock<white>' / '<yellow>medui dock off<white>'"},
   -- Applied by MedUI.Gauges.syncPlacement() at the end of Layout.sync()
   {key = "gaugesInDock",     label = "Gauges in Dock",         type = "toggle",
     onChange = function()
-      if MedUI.options.gaugesInDock and not (MedUI.Layout and MedUI.Layout.supported() and MedUI.options.useDock) then
+      local dockOn = MedUI.Layout and MedUI.Layout.supported() and MedUI.options.useDock
+      if MedUI.options.gaugesInDock and not dockOn then
         cecho("\n<DeepSkyBlue>MedUI: the gauges go in the dock once the docked layout is on (<yellow>medui dock<DeepSkyBlue>); until then they stay at the bottom.\n")
+      elseif MedUI.options.gaugesInDock then
+        cecho("\n<DeepSkyBlue>MedUI: the gauges are now <green>in the dock<DeepSkyBlue>. '<yellow>medui gaugedock<DeepSkyBlue>' moves them back to the bottom.\n")
+      elseif dockOn then
+        cecho("\n<DeepSkyBlue>MedUI: the gauges are now <green>at the bottom<DeepSkyBlue> of the screen. '<yellow>medui gaugedock<DeepSkyBlue>' puts them in the dock.\n")
+      else
+        cecho("\n<DeepSkyBlue>MedUI: the gauges stay <green>at the bottom<DeepSkyBlue> of the screen.\n")
       end
     end,
     helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui gaugedock<white>' to toggle"},
+  -- the text view's font size; gauge mode scales by it too (MPWindow.lua)
+  {key = "mpFontSize",       label = "MultiPlay Font Size",    type = "value", min = 6, max = 24,
+    onChange = function() if MPWindow and MPWindow.applyFontSize then MPWindow.applyFontSize() end end,
+    helpKey = "<white>'<yellow>medui %d <size><white>' or '<yellow>medui mpFontSize <size><white>' to adjust"},
 }
 
 MedUI.buffIconTable = {
@@ -1004,6 +1051,7 @@ function MedUI.config(arg)
   -- own confirmation.
   if arg == "hide" or arg == "show" or arg == "showall" or arg == "mux" or arg == "redock" or arg == "dock reset" then return end
   if arg == "channels" or arg == "channel" or (arg and arg:match("^channel%s")) then return end
+  if arg == "dock" or arg == "dock on" or arg == "dock off" then return end
 
   -- `medui help` is handled by its dedicated alias.
   if arg == "help" then return end
@@ -1089,6 +1137,20 @@ function MedUI.config(arg)
     "Click to open the MedUI Options dialog", true)
   cecho("<DeepSkyBlue> - Click here or type '<yellow>medui options<DeepSkyBlue>'\n")
 
+  -- window commands, each a link that runs it; the dock ones only where
+  -- there is a dock (Mudlet 5.0+)
+  local windowCommands = {}
+  if MedUI.Layout and MedUI.Layout.supported() then
+    windowCommands[#windowCommands + 1] = {"medui redock", "Put windows dragged out of the dock (and the gauges) back"}
+    windowCommands[#windowCommands + 1] = {"medui dock reset", "Default dock width and window heights"}
+  end
+  windowCommands[#windowCommands + 1] = {"medui showall", "Re-open Map/Chat/MP windows you closed via their X"}
+  for _, c in ipairs(windowCommands) do
+    cecho("<DeepSkyBlue>    ")
+    cechoLink("<yellow>" .. c[1], [[expandAlias("]] .. c[1] .. [[")]], "Click to run " .. c[1], true)
+    cecho(string.format("<DeepSkyBlue>%s - %s\n", string.rep(" ", 16 - #c[1]), c[2]))
+  end
+
   MedUI.reconfigure()
 
   if arg and arg ~= "" then
@@ -1119,9 +1181,11 @@ function MedUI.help()
       {"medui channel <name> tab",  "Toggle a chat channel's own tab"},
       {"medui channel <name> all",  "Toggle whether a chat channel shows in All"},
       {"medui mp",                  "Toggle the MultiPlay module"},
+      {"medui mpFontSize <n>",      "Set the MultiPlay window font size"},
       {"medui mpgauges",            "Toggle MultiPlay gauge display mode"},
       {"medui autotheme",           "Toggle auto-detecting theme from class"},
-      {"medui dock",                "Toggle the docked layout (Mudlet 5.0+)"},
+      {"medui dock",                "Docked layout on (Mudlet 5.0+); if on, put every window back in it"},
+      {"medui dock off",            "Classic layout: each window floats on its own"},
       {"medui redock",              "Put windows dragged out of the dock (and the gauges) back"},
       {"medui dock reset",          "Default dock width and window heights"},
       {"medui gaugedock",           "Toggle the gauges between the dock and the bottom"},
@@ -1268,6 +1332,12 @@ function MedUI.loadOptions()
   if MedUI.options.mpSortDir == nil then MedUI.options.mpSortDir = "asc" end
   if MedUI.options.mpSortByPercent == nil then MedUI.options.mpSortByPercent = false end
   if MedUI.options.mapAutoFit == nil then MedUI.options.mapAutoFit = true end
+  if MedUI.options.mpFontSize == nil then
+    -- 13 as it always was, but 10 where the Mudlet window is short (a laptop,
+    -- or a big screen at high scaling: the size is in scaled pixels)
+    local _, h = getMainWindowSize()
+    MedUI.options.mpFontSize = (h and h > 0 and h < 900) and 10 or 13
+  end
   if MedUI.options.useDock == nil then
     -- on by default only where it can work, so the options page doesn't
     -- show it on under a Mudlet that is stuck with the classic layout
@@ -1285,6 +1355,8 @@ function MedUI.loadOptions()
   if MultiPlay then
     MultiPlay.myGroups = MedUI.options.mpGroups
   end
+  -- the MultiPlay window may be up already, made before the options were in
+  if MPWindow and MPWindow.applyFontSize then MPWindow.applyFontSize() end
 
   cecho("\n<DeepSkyBlue> MedUI: loaded options for <yellow>" .. charName .. "\n")
   MedUI.charName = charName
@@ -1315,6 +1387,9 @@ function MedUI.eventHandler(event, ...)
         -- Docked: Adjustable keeps the attached dock's border itself.
         if windowName == "main" then
           MedUI.updateRightBorder()
+          -- the dock's minimum section heights are in pixels, so it is
+          -- re-stacked for the new height
+          if MedUI.Layout and MedUI.Layout.queueRefresh then MedUI.Layout.queueRefresh() end
         end
 
         -- The map container is sized in percentages, so a main window resize
@@ -1434,8 +1509,10 @@ MedUI.configAliases = {
   tempAlias("^medui autotheme$", [[MedUI.config("8")]]),
   tempAlias("^medui sortPct$", [[MedUI.config("9")]]),
   tempAlias("^medui mapautofit$", [[MedUI.config("10")]]),
-  tempAlias("^medui dock$", [[MedUI.config("11")]]),
+  tempAlias("^medui dock(?: on)?$", [[MedUI.dockCommand(true)]]),
+  tempAlias("^medui dock off$", [[MedUI.dockCommand(false)]]),
   tempAlias("^medui gaugedock$", [[MedUI.config("12")]]),
+  tempAlias("^medui mpFontSize (\\d+)$", [[MedUI.config("13 " .. matches[2])]]),
   tempAlias("^medui channels$", [[if MedChat and MedChat.listChannels then MedChat.listChannels() end]]),
   tempAlias("^medui channel (\\S+) (tab|all)$", [[if MedChat and MedChat.channelCommand then MedChat.channelCommand(matches[2], matches[3]) end]]),
   tempAlias("^medui channel(?: (\\S+))?$", [[cecho("\n<DeepSkyBlue>MedUI: '<yellow>medui channel <name> tab<DeepSkyBlue>' or '<yellow>medui channel <name> all<DeepSkyBlue>' (see '<yellow>medui channels<DeepSkyBlue>')\n")]]),
