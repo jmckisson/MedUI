@@ -132,13 +132,13 @@ if C.available then
   for _, e in ipairs(entries) do
     local spec = {name = e.name, tooltip = e.tooltip, icon = e.icon, surfaces = e.surfaces or "menu"}
     if spec.surfaces == "menu" then spec.menuPath = "MedUI" end
-    local ok, id, err = pcall(addCommand, spec)
+    -- Mudlet refuses an entry whose surface is switched off in Preferences
+    -- (toolbar or menu bar hidden); that entry is skipped quietly, and the
+    -- 'medui' aliases still cover everything.
+    local ok, id = pcall(addCommand, spec)
     if ok and id then
       C.ids[e.key] = id
       C.actions[id] = e.run
-    else
-      -- e.g. the toolbar or menu bar is switched off in Preferences
-      cecho(string.format("\n<gray>MedUI: no '%s' entry: %s\n", e.name, tostring(ok and err or id)))
     end
   end
   registerNamedEventHandler("MedUI", "MedCommandClicked", "sysCommandClicked", "MedUI.Commands.onClicked")
