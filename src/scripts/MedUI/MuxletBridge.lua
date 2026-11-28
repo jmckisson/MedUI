@@ -112,8 +112,13 @@ local function restoreToAdjCont(home, widgets)
     if w.raiseAll then w:raiseAll() end
   end
   fillTarget(widgets)
-  if not (MedUI.options and MedUI.options.uiHidden) then
-    home.hidden = false
+  -- detachAdjCont hid home the way its X button does (hidden = true), so
+  -- clear that now the content is back. While `medui hide` is on, keep it
+  -- out of sight with auto_hidden instead, so `medui show` brings it back.
+  home.hidden = false
+  if MedUI.options and MedUI.options.uiHidden then
+    home.auto_hidden = true
+  else
     home.auto_hidden = false
     home:show()
     home:adjustBorder()

@@ -1464,11 +1464,10 @@ function MedUI.eventHandler(event, ...)
         -- firing on movement after uninstall; without stopping it here the
         -- queued Update() lands on a nil console.
         stopNamedEventHandler("MultiPlay", "WindowUpdate")
-        if MultiPlay and MultiPlay.eventHandlerIDs then
-          for _, id in ipairs(MultiPlay.eventHandlerIDs) do
-            killAnonymousEventHandler(id)
+        if MultiPlay and MultiPlay.handlerEvents then
+          for _, name in ipairs(MultiPlay.handlerEvents) do
+            stopNamedEventHandler("MultiPlay", name)
           end
-          MultiPlay.eventHandlerIDs = {}
         end
         if MPWindow.pendingUpdateTimer then
           killTimer(MPWindow.pendingUpdateTimer)

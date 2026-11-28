@@ -19,7 +19,9 @@ MultiPlay = {
     myPlayerName = capitalizeFirst(getCharacterName()) or "<Unknown>",
     myClass = "<Unknown>",
     myLevel = -1,
-    myGroups = {},
+    -- The saved groups, when the options are already in (this script being
+    -- saved again); MedUI.loadOptions points this at them otherwise.
+    myGroups = (MedUI and MedUI.options and MedUI.options.mpGroups) or {},
     myForm = {},
     myVitals = {
         hp = -1,
@@ -39,7 +41,6 @@ MultiPlay = {
     -- row. Keep them here and merge them into the row as soon as the full
     -- info arrives.
     pendingBuffs = {},
-    eventHandlerIDs = {},
     -- Snapshot of the last broadcast payload; sendMyInfo skips the global
     -- event when nothing has changed to keep N profiles from producing N^2
     -- vitals broadcasts per round.
@@ -52,6 +53,19 @@ MultiPlay = {
 -- or has a local alias that calls tellAll) is not re-broadcast by every
 -- receiver, which would amplify into an exponential message storm.
 MultiPlay._handlingBroadcast = false
+
+-- Events that make this character do something. They come from other
+-- profiles, so they are ignored unless MultiPlay is turned on here.
+local commandEvents = {
+    MPTell = true,
+    MPTellPlayer = true,
+    MPTellClass = true,
+    MPSmartHeal = true,
+}
+
+local function multiPlayOn()
+    return MedUI and MedUI.options and MedUI.options.enableMultiPlay or false
+end
 
 local function runReceivedCommand(message)
     MultiPlay._handlingBroadcast = true
@@ -125,16 +139,21 @@ function MultiPlay.requestInfo()
     raiseGlobalEvent("MPRequestInfo")
 end
 
-local function persistGroups()
+-- Every group edit comes through here (the #+g / #+a aliases and the row
+-- menus alike): save it, then refresh the window's group column and rebuild
+-- its row menus.
+local function groupsChanged()
     if MedUI and MedUI.saveOptions and MedUI.options and MedUI.options.mpGroups then
         MedUI.saveOptions(true)
     end
+    if MPWindow and MPWindow.invalidateMenus then MPWindow.invalidateMenus() end
+    raiseEvent("MultiPlayConsoleUpdate")
 end
 
 function MultiPlay.addGroup(group)
     if not MultiPlay.myGroups[group] then
         MultiPlay.myGroups[group] = {}
-        persistGroups()
+        groupsChanged()
     end
 end
 
@@ -153,7 +172,7 @@ function MultiPlay.addToGroup(group, player)
         end
     end
     table.insert(list, canonical)
-    persistGroups()
+    groupsChanged()
 end
 
 function MultiPlay.removeFromGroup(group, player)
@@ -163,7 +182,7 @@ function MultiPlay.removeFromGroup(group, player)
     for i = #list, 1, -1 do
         if list[i]:lower() == key then
             table.remove(list, i)
-            persistGroups()
+            groupsChanged()
             return true
         end
     end
@@ -492,6 +511,11 @@ end
 
 
 function MultiPlay.eventHandler(event, ...)
+    -- disableModule() only turns off the aliases and triggers, so this is
+    -- what keeps a profile with MultiPlay off from acting on other profiles'
+    -- commands
+    if commandEvents[event] and not multiPlayOn() then return end
+
     if event == "gmcp.Char.Vitals" then
         local vitals = gmcp.Char.Vitals
         MultiPlay.myVitals.hp = vitals.hp
@@ -675,21 +699,24 @@ function MultiPlay.smartHeal(targetName, missingHp)
 
 end
 
-for _, id in ipairs(MultiPlay.eventHandlerIDs) do
-    killAnonymousEventHandler(id)
-end
-
-MultiPlay.eventHandlerIDs = {
-    registerAnonymousEventHandler("MPTell", "MultiPlay.eventHandler"),
-    registerAnonymousEventHandler("MPTellPlayer", "MultiPlay.eventHandler"),
-    registerAnonymousEventHandler("MPTellClass", "MultiPlay.eventHandler"),
-    registerAnonymousEventHandler("MPRequestInfo", "MultiPlay.eventHandler"),
-    registerAnonymousEventHandler("MPInfoResponse", "MultiPlay.eventHandler"),
-    registerAnonymousEventHandler("MPBuffResponse", "MultiPlay.eventHandler"),
-    registerAnonymousEventHandler("gmcp.Char.Vitals", "MultiPlay.eventHandler"),
-    registerAnonymousEventHandler("gmcp.Char.Info", "MultiPlay.eventHandler"),
-    registerAnonymousEventHandler("gmcp.Char.Afflictions.Add", "MultiPlay.eventHandler"),
-    registerAnonymousEventHandler("gmcp.Char.Afflictions.Remove", "MultiPlay.eventHandler"),
-    registerAnonymousEventHandler("gmcp.Char.Afflictions.List", "MultiPlay.eventHandler"),
-    registerAnonymousEventHandler("MPSmartHeal", "MultiPlay.eventHandler")
+-- Named after their events. Registering a name that is already taken
+-- replaces that handler, so saving this script again doesn't add a second
+-- copy of each one. MedUI's uninstall stops them by these names.
+MultiPlay.handlerEvents = {
+    "MPTell",
+    "MPTellPlayer",
+    "MPTellClass",
+    "MPRequestInfo",
+    "MPInfoResponse",
+    "MPBuffResponse",
+    "gmcp.Char.Vitals",
+    "gmcp.Char.Info",
+    "gmcp.Char.Afflictions.Add",
+    "gmcp.Char.Afflictions.Remove",
+    "gmcp.Char.Afflictions.List",
+    "MPSmartHeal",
 }
+
+for _, event in ipairs(MultiPlay.handlerEvents) do
+    registerNamedEventHandler("MultiPlay", event, event, "MultiPlay.eventHandler")
+end
