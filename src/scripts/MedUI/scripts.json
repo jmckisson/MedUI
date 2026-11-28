@@ -25,6 +25,11 @@
               "isFolder": "no"
        },
        {
+              "name": "Commands",
+              "isActive": "yes",
+              "isFolder": "no"
+       },
+       {
               "name": "MuxletBridge",
               "isActive": "yes",
               "isFolder": "no"

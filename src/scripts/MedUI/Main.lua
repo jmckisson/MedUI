@@ -373,6 +373,9 @@ function MedUI.applyUIVisibility()
 
   -- In dock mode this shows/hides the dock and its sections to match.
   MedUI.refreshLayout()
+
+  -- Extensions menu "Hide UI" tick (Mudlet 5.1+)
+  if MedUI.Commands and MedUI.Commands.sync then MedUI.Commands.sync() end
 end
 
 function MedUI.hideUI()
@@ -1408,6 +1411,9 @@ function MedUI.reconfigure()
     if MedUI.options.uiHidden then
       MedUI.applyUIVisibility()
     end
+
+    -- Extensions menu ticks (Mudlet 5.1+)
+    if MedUI.Commands and MedUI.Commands.sync then MedUI.Commands.sync() end
 end
 
 function MedUI.loadOptions()
@@ -1536,6 +1542,8 @@ function MedUI.eventHandler(event, ...)
       stopNamedEventHandler("MedUI", "MedBuffsList")
       stopNamedEventHandler("MedUI", "MedDockDrop")
       stopNamedEventHandler("MedUI", "MedDockPkgUninstall")
+      -- Extensions menu / toolbar entries and their sysCommandClicked handler
+      if MedUI.Commands and MedUI.Commands.removeAll then MedUI.Commands.removeAll() end
       -- MedUI.Layout owns every map/chat/MultiPlay container (classic ones,
       -- dock sections - dragged out or not - and the dock itself).
       local layoutDeleted = MedUI.Layout and MedUI.Layout.deleteAll and MedUI.Layout.deleteAll()
