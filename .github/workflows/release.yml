@@ -35,6 +35,11 @@ jobs:
           content: ${{ env.mfile_version }}
 
       - name: Build With Muddler
+        # Read the sources as UTF-8 whatever the runner's default: muddler
+        # otherwise falls back to the platform encoding for a file whose
+        # non-ASCII text is far in, double-encoding it
+        env:
+          JAVA_TOOL_OPTIONS: -Dfile.encoding=UTF-8
         # You may pin to the exact commit or the version.
         # uses: demonnic/build-with-muddler@a9355b3c4f93553287e0f2d4087508b9f6164225
         uses: demonnic/build-with-muddler@v1.4

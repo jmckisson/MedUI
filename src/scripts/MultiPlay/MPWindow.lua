@@ -21,6 +21,10 @@ local function sfont(n)
     return math.max(6, math.floor(n * fontSize() / BASE_FONT + 0.5))
 end
 
+-- The sort arrows (up and down triangles, U+25B2 / U+25BC) as UTF-8 byte
+-- escapes, so this stays ASCII and no build step can re-encode them
+local ARROW_UP, ARROW_DOWN = "\226\150\178", "\226\150\188"
+
 -- Bumped whenever group membership changes; per-frame menus are rebuilt only
 -- when their cached version differs.
 function MPWindow.invalidateMenus()
@@ -588,7 +592,7 @@ function MPWindow.updateGaugeHeader()
         local cell = MPWindow.headerCells[col.key]
         if cell then
             local active = (sortKey == col.key)
-            local arrow = active and (sortDir == "desc" and " ▼" or " ▲") or ""
+            local arrow = active and (" " .. (sortDir == "desc" and ARROW_DOWN or ARROW_UP)) or ""
             cell:setStyleSheet(active and headerStyleActive or headerStyle)
             cell:echo(col.label .. arrow, "white", "c")
         end
@@ -1088,10 +1092,15 @@ local function emitTextHeader()
             first = false
 
             local active = (sortKey == key)
-            local arrow = active and (sortDir == "desc" and "▼" or "▲") or ""
-            local label = def.label .. arrow
-            if #label > info.width then label = label:sub(1, info.width) end
-            local padded = label .. string.rep(" ", math.max(0, info.width - #label))
+            local arrow = active and (sortDir == "desc" and ARROW_DOWN or ARROW_UP) or ""
+            -- Fit the column in characters, not bytes: the labels are ASCII
+            -- but the arrow is one character of three bytes, so the label
+            -- gives up a character for it rather than the arrow being cut
+            local arrowChars = active and 1 or 0
+            local name = def.label
+            local room = math.max(0, info.width - arrowChars)
+            if #name > room then name = name:sub(1, room) end
+            local padded = name .. arrow .. string.rep(" ", math.max(0, info.width - #name - arrowChars))
 
             console:cechoLink(string.format("<%s>%s", active and "LawnGreen" or "white", padded),
                 function() MPWindow.cycleSort(key) end,
