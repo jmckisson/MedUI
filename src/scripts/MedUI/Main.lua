@@ -75,7 +75,6 @@ AnsiMap = {
 
 
 MedUI = MedUI or {
-  version = "__VERSION__",
   MedChat = {},
   MedMap = {},
   oldBorderBottom = getBorderBottom(),
@@ -119,6 +118,10 @@ MedUI = MedUI or {
   --Use with getMudletHomeDir() to get full path
   iconLocation = "/MedUI"
 }
+
+-- Set on every load: an upgrade installed without restarting Mudlet keeps
+-- the old MedUI table, and with it the old version
+MedUI.version = "__VERSION__"
 
 -- Theme presets keyed by class. Each theme is a single accent hex; the rest of
 -- the palette (gradients, borders, hover states) is derived from it.
