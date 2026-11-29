@@ -323,7 +323,7 @@ end
 -- A stale strip (script state survived but its widgets did not) is rebuilt
 if G.strip and G.strip:get_width() == 0 then
   G.strip, G.section, G.panel, G.band, G.bg, G.widgets = nil, nil, nil, nil, nil, nil
-  G.divider, G.fxLabels = nil, {}
+  G.divider, G.fxLabels, G.barLabels = nil, {}, {}
   MedBuffsNBars.Panel = nil
   if MedUI.buffIconTable then
     for _, v in pairs(MedUI.buffIconTable) do v.label = nil end
@@ -769,6 +769,41 @@ function G.hookMenu(label)
   end)
 end
 
+-- The game's name for a buff icon's spell (an affTable key), or nil for a
+-- debuff
+local function spellFor(v)
+  if v.buffType == "debuff" then return nil end
+  for name, short in pairs(MedUI.affTable or {}) do
+    if MedUI.buffIconTable[short] == v then return name end
+  end
+end
+G.spellFor = spellFor
+
+--- Casts a buff's spell on yourself again (a click on its icon); a second
+-- click within two seconds is ignored
+function G.recast(v)
+  local spell = spellFor(v)
+  if not spell then return end
+  local now = getEpoch()
+  if v._castAt and now - v._castAt < 2 then return end
+  v._castAt = now
+  -- the game matches the spell's words itself: no quotes ("cast <spell> me")
+  send("cast " .. spell:lower() .. " me")
+end
+
+--- A buff icon: a left click recasts it, a right click opens the menu
+function G.hookBuff(v)
+  if not (v and v.label) then return end
+  local label = v.label
+  label:setClickCallback(function(event)
+    if event.button == "RightButton" then
+      G.openPanelMenu(label, event)
+    elseif event.button == "LeftButton" then
+      G.recast(v)
+    end
+  end)
+end
+
 --- Sets a gauge's reading (used by MedUI.updateVitals)
 function G.setVital(key, current, max)
   local w = G.widgets and G.widgets[key]
@@ -847,6 +882,8 @@ local function placeBuffs(lay, buffs)
     end
   end
   placeDivider(lay)
+  -- the time-left bars follow their icons
+  if G.refreshTimeLeft then G.refreshTimeLeft() end
 end
 
 local function panelSize()
@@ -992,6 +1029,9 @@ function G.buffGained(v)
   local ring = debuff and RED or GOLD
   local duration = debuff and 2.1 or 1.5
   if v.label then v.label:raise() end
+  -- its time-left bar stays on top of it
+  local bar = G.barLabels and G.barLabels[v.labelName]
+  if bar and not bar.hidden then bar:raise() end
   animate(v, duration, function(t)
     -- pop: 125% back to 100% over the first 0.3s
     scaleIcon(v, t < 0.3 and (1.25 - 0.25 * (t / 0.3)) or 1)
@@ -1031,10 +1071,280 @@ function G.buffLost(v)
   end)
 end
 
+---------------------------------------------------------------------------------
+-- Time left
+--
+-- The game counts buffs down in ticks, on one clock for everyone: every 31
+-- seconds (affect_update in the server's game loop) each buff loses a tick,
+-- and one already at 0 wears off. So a buff reported with N ticks wears off
+-- on the N+1th tick from then: N ticks plus the wait for the next one.
+-- A buff that wears off on its own shows when a tick fell (G.tickAt), and
+-- from then on the times are good to a second. Until then the next tick is
+-- taken to be half a tick away, and the times are approximate.
+--
+-- A timed icon shows a bar along its bottom, its time left in its tooltip,
+-- and (a buff, not a debuff) pulses amber through its last tick.
+---------------------------------------------------------------------------------
+
+local TICK = 31
+local AMBER = {255, 170, 40}
+G.barLabels = G.barLabels or {}
+
+--- Records the time left the game reported for an icon: a number of ticks
+-- (-1 for a permanent affect), a string ("From Equipment"), or nil.
+-- keepFull keeps the bar's full length when the count is no larger.
+function G.setTicks(v, ticks, keepFull)
+  v.ticksAt = getEpoch()
+  if type(ticks) == "number" and ticks >= 0 then
+    v.ticks, v.permanent = ticks, nil
+    if not (keepFull and v.fullTicks and v.fullTicks >= ticks) then v.fullTicks = ticks end
+    G.startTimeLeft()
+  else
+    v.ticks, v.fullTicks = nil, nil
+    v.permanent = (type(ticks) == "string" and ticks) or (type(ticks) == "number" and "permanent") or nil
+  end
+end
+
+-- When the icon's affect wears off (epoch seconds), and whether that is
+-- known to the second
+local function expiry(v)
+  if not (v.ticks and v.ticksAt) then return nil end
+  local len = G.tickLen or TICK
+  if G.tickAt then
+    local nextTick = G.tickAt + (math.floor((v.ticksAt - G.tickAt) / len) + 1) * len
+    return nextTick + v.ticks * len, true
+  end
+  return v.ticksAt + v.ticks * len + len / 2, false
+end
+
+-- Seconds left (never below 0), whether exact, and whether the affect is
+-- well past its time (counting stopped: a social zone, a donation token)
+local function timeLeft(v)
+  local ends, exact = expiry(v)
+  if not ends then return nil end
+  local left = ends - getEpoch()
+  -- (half a tick of grace either way: the game's loop can run slow)
+  local overdue = left < -(TICK / 2 + 3)
+  return math.max(0, left), exact, overdue
+end
+
+local function leftText(left, exact)
+  local ticks = math.max(0, math.ceil(left / TICK) - 1)
+  local about = exact and "" or "about "
+  local s
+  if left >= 120 then
+    s = string.format("%s%d min left", about, floor(left / 60 + 0.5))
+  elseif left >= 5 then
+    local step = exact and 5 or 10
+    s = string.format("%s%d s left", about, math.max(step, floor(left / step + 0.5) * step))
+  else
+    return "wearing off"
+  end
+  return string.format("%s (%d %s)", s, ticks, ticks == 1 and "tick" or "ticks")
+end
+
+local function barFor(v)
+  local l = G.barLabels[v.labelName]
+  if not l then
+    l = Geyser.Label:new({
+      name = v.labelName .. "_bar", x = 0, y = 0, width = 10, height = 2,
+    }, G.panel)
+    pcall(l.enableClickthrough, l)
+    G.barLabels[v.labelName] = l
+    v._barKey = nil
+  end
+  return l
+end
+
+local function hideBar(v)
+  local l = G.barLabels[v.labelName]
+  if l and not l.hidden then l:hide() end
+  v._barKey = nil
+end
+
+-- green, then amber under half, then red under a fifth
+local function barColor(f)
+  if f > 0.5 then return 95, 205, 95 end
+  if f > 0.2 then return 235, 175, 50 end
+  return 235, 70, 55
+end
+
+-- A bar inside the icon's bottom edge, filled to f (0..1)
+local function drawBar(v, f)
+  local sl = v.slot
+  local h = math.max(2, floor(sl.s / 9))
+  local inset = math.max(2, floor(sl.s / 7))
+  local x, y = sl.x + inset, sl.y + sl.s - h - math.max(1, floor(sl.s / 14))
+  local w = sl.s - 2 * inset
+  -- a whole step of the bar's width, so it's redrawn only when it moves
+  local fill = math.max(1, floor(f * w + 0.5))
+  local key = table.concat({x, y, w, h, fill, barColor(f)}, ",")
+  local l = barFor(v)
+  if key ~= v._barKey then
+    v._barKey = key
+    l:move(x, y)
+    l:resize(w, h)
+    local r, g, b = barColor(f)
+    local stop = math.min(0.999, fill / w)
+    l:setStyleSheet(string.format(
+      "background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 rgb(%d,%d,%d), stop:%.3f rgb(%d,%d,%d), "
+      .. "stop:%.3f rgba(0,0,0,170), stop:1 rgba(0,0,0,170)); border-radius: %dpx;",
+      r, g, b, stop, r, g, b, stop + 0.001, floor(h / 2)))
+  end
+  if l.hidden then l:show() end
+  l:raise()
+end
+
+local function stopTimer(key)
+  if G[key] then killTimer(G[key]) G[key] = nil end
+end
+
+-- The amber pulse over buffs in their last tick, a frame every 0.1s
+local function pulseFrame()
+  local a = 0.3 + 0.6 * (0.5 + 0.5 * math.sin(2 * math.pi * getEpoch() / 1.2))
+  local any = false
+  for _, v in pairs(MedUI.buffIconTable or {}) do
+    if v.expiring then
+      any = true
+      -- a gain or loss effect has the overlay to itself
+      if v.slot and not v.fx and not v.fading then drawOverlay(v, AMBER, a, 0) end
+    end
+  end
+  if not any then stopTimer("_pulseTimer") end
+end
+
+-- Ends an icon's last-tick pulse
+local function endPulse(v)
+  if not v.expiring then return end
+  v.expiring = nil
+  local l = G.fxLabels[v.labelName]
+  if l and not v.fx then l:hide() end
+end
+
+--- Brings every icon's bar, tooltip and pulse up to date; runs once a
+-- second while a timed icon is shown
+function G.refreshTimeLeft()
+  local shown = effectsShown()
+  local timed, pulsing = false, false
+  for _, v in pairs(MedUI.buffIconTable or {}) do
+    local left, exact, overdue
+    if v.active and not v.fading then left, exact, overdue = timeLeft(v) end
+    if left then timed = true end
+
+    if v.name and v.label then
+      local tip = v.name
+      if left and overdue then
+        tip = v.name .. "<br>time left unknown"
+      elseif left then
+        tip = v.name .. "<br>" .. leftText(left, exact)
+      elseif v.active and v.permanent then
+        tip = v.name .. "<br>" .. (v.permanent == "From Equipment" and "from equipment" or "permanent")
+      end
+      -- a buff that runs out can be cast again from its icon
+      if left and spellFor(v) then tip = tip .. "<br><i>Click to recast</i>" end
+      if tip ~= v._tip then
+        v._tip = tip
+        pcall(v.label.setToolTip, v.label, tip)
+      end
+    end
+
+    local onScreen = shown and left and not overdue and v.slot and v.label and not v.label.hidden
+    if onScreen then
+      local full = (v.fullTicks or v.ticks) * TICK + (exact and TICK or TICK / 2)
+      drawBar(v, math.min(1, left / full))
+    else
+      hideBar(v)
+    end
+
+    if onScreen and v.buffType ~= "debuff" and left <= TICK then
+      v.expiring = true
+      pulsing = true
+    else
+      endPulse(v)
+    end
+  end
+
+  if timed then G.startTimeLeft() else stopTimer("_leftTimer") end
+  if pulsing and not G._pulseTimer then
+    G._pulseTimer = tempTimer(0.1, pulseFrame, true)
+  elseif not pulsing then
+    stopTimer("_pulseTimer")
+  end
+end
+
+function G.startTimeLeft()
+  if not G._leftTimer then
+    G._leftTimer = tempTimer(1, function() MedUI.Gauges.refreshTimeLeft() end, true)
+  end
+end
+
+-- Whether two times are a whole number of ticks apart, to 1.5s, and how many
+local function tickApart(a, b)
+  local len = G.tickLen or TICK
+  local gap = math.abs(a - b)
+  local k = floor(gap / len + 0.5)
+  return math.abs(gap - k * len) <= 1.5, k
+end
+
+-- A time a buff seemed to wear off on its own. A cure or a dispel in a
+-- buff's last tick looks the same, so the clock is set only by one that
+-- agrees with the last such time, or with the clock as it stands. The
+-- game's loop runs a shade slow (it never makes up lost time), so the
+-- span since the first of them (ten ticks or more) also measures how long
+-- its tick really is.
+local function tickSeen(t)
+  local prev = G._tickSeen
+  G._tickSeen = t
+  local onClock = (G.tickAt and tickApart(t, G.tickAt)) or (prev and tickApart(t, prev))
+  if not onClock then return end
+  G.tickAt = t
+  local base = G._tickBase
+  if not base then
+    G._tickBase = t
+    return
+  end
+  local k = floor((t - base) / (G.tickLen or TICK) + 0.5)
+  if k >= 10 then
+    local len = (t - base) / k
+    if len >= TICK - 0.2 and len <= TICK + 1.5 then G.tickLen = len end
+  end
+end
+
+--- An icon's affect ended. One that wore off on its own (its time was up,
+-- and it isn't back a moment later, as a recast one is) marks a tick.
+function G.buffEnded(v)
+  local ticks, at = v.ticks, v.ticksAt
+  v.ticks, v.fullTicks, v.permanent = nil, nil, nil
+  endPulse(v)
+  hideBar(v)
+  if not (ticks and at) then return end
+  local t = getEpoch()
+  -- the game's loop can run a little slow under load, never fast
+  local span = (ticks + 1) * (G.tickLen or TICK)
+  if t < at + span - (G.tickLen or TICK) - 2 or t > at + span * 1.03 + 3 then return end
+  tempTimer(1, function()
+    if not v.active then
+      tickSeen(t)
+      G.refreshTimeLeft()
+    end
+  end)
+end
+
+--- Stops the time-left timers and hides the bars and pulses
+function G.hideTimeLeft()
+  stopTimer("_leftTimer")
+  stopTimer("_pulseTimer")
+  for _, v in pairs(MedUI.buffIconTable or {}) do
+    endPulse(v)
+    hideBar(v)
+  end
+end
+
 --- Hides the divider and every effect (the buffs being hidden or redrawn
 -- from scratch)
 function G.hideBuffExtras()
   G.cancelAllFx()
+  G.hideTimeLeft()
   if G.divider then G.divider:hide() end
 end
 
@@ -1195,11 +1505,13 @@ end
 function G.deleteAll()
   stopNamedEventHandler("MedUI", "MedGaugesDrop")
   stopNamedEventHandler("MedUI", "MedGaugesResize")
+  G.hideTimeLeft()
   if G.panel then pcall(G.panel.delete, G.panel) end
   if G.section then pcall(G.section.delete, G.section) end
   if G.strip then pcall(G.strip.delete, G.strip) end
   if G.band then pcall(G.band.delete, G.band) end
   G.panel, G.section, G.strip, G.band, G.bg, G.widgets = nil, nil, nil, nil, nil, nil
+  G.divider, G.fxLabels, G.barLabels = nil, {}, {}
   G._placed, G._grip, G._sectionGrab, G._w, G._h = nil, nil, nil, nil, nil
   MedBuffsNBars.Panel = nil
 end

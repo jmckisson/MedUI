@@ -933,12 +933,15 @@ function MedUI.initAffects()
       }, panel)
       local medPicImageLoc = getMudletHomeDir() .. MedUI.iconLocation .. v.icon
       v.label:setStyleSheet(MedUI.withTooltipCSS("border-image:url(" .. medPicImageLoc .. ");"))
-      -- right-click opens the gauges window's menu
-      if MedUI.Gauges and MedUI.Gauges.hookMenu then MedUI.Gauges.hookMenu(v.label) end
+      -- left-click recasts a buff, right-click opens the gauges window's menu
+      if MedUI.Gauges and MedUI.Gauges.hookBuff then MedUI.Gauges.hookBuff(v) end
       v.label:hide()
     end
-    -- hovering an icon names the buff
-    if v.name then pcall(v.label.setToolTip, v.label, v.name) end
+    -- hovering an icon names the buff (and Gauges.lua adds its time left)
+    if v.name then
+      pcall(v.label.setToolTip, v.label, v.name)
+      v._tip = v.name
+    end
   end
 end
 
@@ -1073,12 +1076,20 @@ function MedUI.updateAfflictionAdd()
   local shortName = affShortName(added.name)
   local v = shortName and MedUI.buffIconTable[shortName]
   if not v then return end
-  -- a second affect of a buff already shown (Bless brings two) changes
-  -- nothing; one coming back while it fades out is gained again
-  if v.active and not v.fading then return end
   local G = MedUI.Gauges
+  -- a second affect of a buff already shown (Bless brings two), or the buff
+  -- recast: only its time left changes. One coming back while it fades
+  -- out is gained again.
+  if v.active and not v.fading then
+    if G and G.setTicks then
+      G.setTicks(v, added.ticks)
+      G.refreshTimeLeft()
+    end
+    return
+  end
   if G and G.cancelFx then G.cancelFx(v) end
   v.active = true
+  if G and G.setTicks then G.setTicks(v, added.ticks) end
   MedUI.updateAffects()
   if G and G.buffGained then G.buffGained(v) end
 end
@@ -1095,6 +1106,8 @@ function MedUI.updateAfflictionRemove()
   v.active = false
   -- the icon dims in place for a moment (v.fading) before the rest close up
   local G = MedUI.Gauges
+  -- (a buff wearing off on its own shows when the game's tick fell)
+  if G and G.buffEnded then G.buffEnded(v) end
   if G and G.cancelFx then G.cancelFx(v) end
   if G and G.buffLost then G.buffLost(v) end
   MedUI.updateAffects()
@@ -1114,15 +1127,35 @@ function MedUI.updateAfflictionsList()
   -- a whole list (at login) is applied quietly, without gain/loss effects
   if MedUI.Gauges and MedUI.Gauges.cancelAllFx then MedUI.Gauges.cancelAllFx() end
 
-  for _, short in pairs(MedUI.affTable) do
-    if MedUI.buffIconTable[short] then
-      MedUI.buffIconTable[short].active = false
+  -- each buff's time left, from its longest-lasting affect: one that
+  -- doesn't run out ("From Equipment", or -1 ticks) over the most ticks
+  local function lasting(t)
+    if type(t) == "string" or t == -1 then return math.huge end
+    return type(t) == "number" and t or -2
+  end
+  local found = {}
+  for _, entry in ipairs(entries) do
+    local shortName = type(entry) == "table" and affShortName(entry.name)
+    if shortName and MedUI.buffIconTable[shortName] then
+      local t, had = entry.ticks, found[shortName]
+      if t == nil then t = false end
+      if had == nil or lasting(t) > lasting(had) then found[shortName] = t end
     end
   end
-  for _, entry in ipairs(entries) do
-    local shortName = entry and affShortName(entry.name)
-    if shortName and MedUI.buffIconTable[shortName] then
-      MedUI.buffIconTable[shortName].active = true
+
+  local G = MedUI.Gauges
+  for _, short in pairs(MedUI.affTable) do
+    local v = MedUI.buffIconTable[short]
+    if v then
+      local was = v.active
+      v.active = found[short] ~= nil
+      if v.active then
+        local ticks = found[short]
+        -- a buff already shown keeps its bar's full length
+        if G and G.setTicks then G.setTicks(v, ticks or nil, was) end
+      else
+        v.ticks, v.fullTicks, v.permanent = nil, nil, nil
+      end
     end
   end
   MedUI.updateAffects()
@@ -1131,9 +1164,10 @@ end
 
 --- Asks the game for the whole list of afflictions (a Char.Afflictions.List
 -- comes back), once per login: on the first gmcp.Char.Info after
--- connecting, and after resetProfile() (force), which starts the buff
--- table over. The game answers one request per 10 seconds, so if no list
--- has come in 12 seconds later it asks once more.
+-- connecting, and after resetProfile() or installing the package while
+-- connected (force), which start the buff table over. The game answers one
+-- request per 10 seconds, so if no list has come in 12 seconds later it
+-- asks once more.
 function MedUI.requestAfflictions(force)
   if MedUI._affRequested and not force then return end
   MedUI._affRequested = true
@@ -1552,10 +1586,18 @@ function MedUI.eventHandler(event, ...)
       MedUI.config(" ")
       MedUI.setMudletOptions()
       closeMapWidget()
+      -- installed (or reinstalled) while playing: the new buff table is
+      -- empty, so ask for the whole list now rather than at the next login
+      local _, _, connected = getConnectionInfo()
+      if connected then MedUI.requestAfflictions(true) end
 
     elseif event == "sysConnectionEvent" then
-      -- a new login: ask for the whole buff list once Char.Info arrives
+      -- a new login: ask for the whole buff list once Char.Info arrives,
+      -- and learn the game's tick again (it may have rebooted)
       MedUI._affRequested = false
+      if MedUI.Gauges then
+        MedUI.Gauges.tickAt, MedUI.Gauges._tickSeen, MedUI.Gauges._tickBase = nil, nil, nil
+      end
       tempTimer(5, function()
         sendGMCP("Client.GUI.Version", "{\"version\":\""..MedUI.version.."\"}")
       end)
