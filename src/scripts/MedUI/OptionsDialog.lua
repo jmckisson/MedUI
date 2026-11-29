@@ -5,21 +5,71 @@ local Dialog = MedUI.OptionsDialog
 Dialog.isOpen = false
 Dialog.rows = Dialog.rows or {}
 
-local DIALOG_WIDTH = 560
 local TITLE_HEIGHT = 44
 local ROW_HEIGHT = 38
 local COLUMNS_ROW_HEIGHT = 88
 local CHANNELS_ROW_HEIGHT = 86
 local ROWS_TOP = TITLE_HEIGHT + 14
-
--- Tall enough for every row - the option rows, the chat channels row, the
--- MultiPlay columns row, then theme and custom colour - with the same margin
--- below as above
-local function dialogHeight()
-  return ROWS_TOP + #(MedUI.optionsList or {}) * ROW_HEIGHT
-    + CHANNELS_ROW_HEIGHT + COLUMNS_ROW_HEIGHT + 2 * ROW_HEIGHT + 14
-end
 local SIDE_PAD = 18
+
+-- Two columns of section boxes (MedUI.optionSections), each a heading over
+-- its option rows and any extra rows
+local COL_W = 490
+local COL_GAP = 14
+local DIALOG_WIDTH = SIDE_PAD * 2 + COL_W * 2 + COL_GAP
+local SECTION_HEAD = 28
+local SECTION_BOTTOM = 4
+local SECTION_GAP = 10
+local ROW_X = 8
+local ROW_W = COL_W - ROW_X * 2
+
+-- The dialog's own rows, the ones not in MedUI.optionsList, and their heights
+local EXTRA_HEIGHT = {
+  chatChannels = CHANNELS_ROW_HEIGHT,
+  mpColumns = COLUMNS_ROW_HEIGHT,
+  theme = ROW_HEIGHT,
+  customColor = ROW_HEIGHT,
+}
+
+-- Which column each section goes in, and the extra rows under its options.
+-- A section missing here goes in whichever column is shorter.
+local PLACEMENT = {
+  gauges    = {column = 1},
+  map       = {column = 1},
+  chat      = {column = 1, extras = {"chatChannels"}},
+  multiplay = {column = 2, extras = {"mpColumns"}},
+  layout    = {column = 2, extras = {"theme", "customColor"}},
+}
+
+-- Every section with its options, extras, column, and natural position
+-- (x, y, height) on the panel; and the height of the taller column
+local function layoutSections()
+  local placed, colH = {}, {0, 0}
+  for _, s in ipairs(MedUI.optionSections or {}) do
+    local opts = {}
+    for _, opt in ipairs(MedUI.optionsList or {}) do
+      if opt.section == s.key then opts[#opts + 1] = opt end
+    end
+    local place = PLACEMENT[s.key] or {}
+    local extras = place.extras or {}
+    local h = SECTION_HEAD + #opts * ROW_HEIGHT + SECTION_BOTTOM
+    for _, e in ipairs(extras) do h = h + EXTRA_HEIGHT[e] end
+    local col = place.column or (colH[1] <= colH[2] and 1 or 2)
+    local y = colH[col] > 0 and colH[col] + SECTION_GAP or 0
+    colH[col] = y + h
+    placed[#placed + 1] = {
+      key = s.key, label = s.label, options = opts, extras = extras,
+      x = SIDE_PAD + (col - 1) * (COL_W + COL_GAP), y = ROWS_TOP + y, height = h,
+    }
+  end
+  return placed, math.max(colH[1], colH[2])
+end
+
+-- Tall enough for the taller column, with the same margin below as above
+local function dialogHeight()
+  local _, h = layoutSections()
+  return ROWS_TOP + h + 14
+end
 
 -- The dialog's size relative to its natural one (the pixel sizes above).
 -- Every position, size and font goes through px()/pt(), so the whole dialog
@@ -53,6 +103,14 @@ local function titleCSS(t)
     border-top-right-radius: 8px;
     border-bottom: 1px solid %s;
   ]], t.accentMid, t.accentDark, t.accent)
+end
+
+local function sectionCSS(t)
+  return string.format([[
+    background-color: rgba(255, 255, 255, 4);
+    border: 1px solid %s;
+    border-radius: 8px;
+  ]], t.accent)
 end
 
 local function rowCSS()
@@ -180,6 +238,29 @@ local function htmlLabel(text, sizePt, color, align, bold)
   return string.format([[<div align="%s" style="%s">%s</div>]], align, style, text)
 end
 
+-- Hover help for the dialog's own rows; the option rows use each option's
+-- `tooltip` from MedUI.optionsList
+local TIPS = {
+  chatChannels = "Own tab: the channel gets its own tab in the Chat window. In All: it also shows in the All tab.",
+  mpColumns = "Choose which columns the MultiPlay Stats window shows. Green: shown. Red: hidden.",
+  theme = "The color of MedUI's window borders and titles. The arrows step through the class colors and Custom.",
+  customColor = "Type a color as #RRGGBB and press Enter to use it as the Custom theme.",
+}
+
+-- Puts the tip on every label given: a row and each label on it, since the
+-- label under the mouse is the one whose tip shows
+local function setTip(tip, ...)
+  if not tip then return end
+  for i = 1, select("#", ...) do
+    local l = select(i, ...)
+    if l then pcall(l.setToolTip, l, tip) end
+  end
+end
+
+local function columnTip(col, visible)
+  return string.format(visible and "%s column: shown (click to hide)" or "%s column: hidden (click to show)", col.label)
+end
+
 local function applyChange(option)
   if option.onChange then option.onChange() end
   MedUI.reconfigure()
@@ -279,22 +360,23 @@ end
 
 -- Row builders take and return natural (unscaled) sizes, and scale them
 -- with px() as they place things
-local function buildBaseRow(parent, y, key, label)
+local function buildBaseRow(parent, y, key, label, tip)
   local rowBgHeight = ROW_HEIGHT - 6
   local ctlHeight = 20
   local ctlY = math.floor((rowBgHeight - ctlHeight) / 2)
 
   local rowBg = Geyser.Label:new({
     name = "MedUIOptRow_" .. key,
-    x = px(SIDE_PAD), y = px(y),
-    width = px(DIALOG_WIDTH - (SIDE_PAD * 2)), height = px(rowBgHeight),
+    x = px(ROW_X), y = px(y),
+    width = px(ROW_W), height = px(rowBgHeight),
   }, parent)
   rowBg:setStyleSheet(rowCSS())
 
+  -- clear of the widest controls (the theme row's, ~166px from the right)
   local nameLabel = Geyser.Label:new({
     name = "MedUIOptName_" .. key,
     x = px(12), y = 0,
-    width = px(360), height = "100%",
+    width = px(ROW_W - 180), height = "100%",
   }, rowBg)
   nameLabel:setStyleSheet([[
     background-color: transparent;
@@ -302,13 +384,14 @@ local function buildBaseRow(parent, y, key, label)
     padding-left: 4px;
   ]])
   nameLabel:echo(htmlLabel(label, 10, "#e6e6e6", "left", false))
+  setTip(tip, rowBg, nameLabel)
 
   return rowBg, rowBgHeight, ctlHeight, ctlY
 end
 
 local function buildThemeRow(parent, y)
   local row = {type = "theme", key = "theme"}
-  local rowBg, _, ctlHeight, ctlY = buildBaseRow(parent, y, "theme", "Color Theme")
+  local rowBg, _, ctlHeight, ctlY = buildBaseRow(parent, y, "theme", "Color Theme", TIPS.theme)
 
   local btnW = 22
   local swatchW = 16
@@ -350,13 +433,14 @@ local function buildThemeRow(parent, y)
   next_:echo(htmlLabel("&#9654;", 9, "#ffffff", "center", true))
   next_:setClickCallback("MedUI.OptionsDialog.onThemeStep", 1)
   setHoverable(next_, stepperButtonCSS(), stepperButtonHoverCSS())
+  setTip(TIPS.theme, prev, swatch, nameLabel, next_)
 
   return row
 end
 
 local function buildColorRow(parent, y)
   local row = {type = "color", key = "customColor"}
-  local rowBg, _, ctlHeight, ctlY = buildBaseRow(parent, y, "customColor", "Custom Color (hex)")
+  local rowBg, _, ctlHeight, ctlY = buildBaseRow(parent, y, "customColor", "Custom Color (hex)", TIPS.customColor)
 
   local swatchW = 16
   local inputW = 110
@@ -372,6 +456,7 @@ local function buildColorRow(parent, y)
     width = px(swatchW), height = px(ctlHeight - 4),
   }, rowBg)
   swatch:setStyleSheet(swatchCSS(current))
+  setTip(TIPS.customColor, swatch)
 
   local input = Geyser.CommandLine:new({
     name = "MedUIOptColorInput",
@@ -388,7 +473,7 @@ end
 
 local function buildRow(parent, y, option)
   local row = {type = option.type, key = option.key}
-  local rowBg, _, ctlHeight, ctlY = buildBaseRow(parent, y, option.key, option.label)
+  local rowBg, _, ctlHeight, ctlY = buildBaseRow(parent, y, option.key, option.label, option.tooltip)
 
   if option.type == "toggle" then
     local on = MedUI.options[option.key] and true or false
@@ -408,6 +493,7 @@ local function buildRow(parent, y, option)
     toggle:setOnLeave(function()
       toggle:setStyleSheet(toggle.onState and toggleOnCSS() or toggleOffCSS())
     end)
+    setTip(option.tooltip, toggle)
     row.toggle = toggle
   elseif option.type == "value" then
     local btnW = 26
@@ -440,6 +526,7 @@ local function buildRow(parent, y, option)
     plus:echo(htmlLabel("+", 11, "#ffffff", "center", true))
     plus:setClickCallback("MedUI.OptionsDialog.onStep", option.key, 1)
     setHoverable(plus, stepperButtonCSS(), stepperButtonHoverCSS())
+    setTip(option.tooltip, minus, valueLabel, plus)
 
     row.valueLabel = valueLabel
   end
@@ -456,15 +543,15 @@ local function buildColumnVisibilityRow(parent, y)
 
   local rowBg = Geyser.Label:new({
     name = "MedUIOptRow_mpColumns",
-    x = px(SIDE_PAD), y = px(y),
-    width = px(DIALOG_WIDTH - (SIDE_PAD * 2)), height = px(rowBgHeight),
+    x = px(ROW_X), y = px(y),
+    width = px(ROW_W), height = px(rowBgHeight),
   }, parent)
   rowBg:setStyleSheet(rowCSS())
 
   local nameLabel = Geyser.Label:new({
     name = "MedUIOptName_mpColumns",
     x = px(12), y = px(4),
-    width = px(DIALOG_WIDTH - (SIDE_PAD * 2) - 24), height = px(18),
+    width = px(ROW_W - 24), height = px(18),
   }, rowBg)
   nameLabel:setStyleSheet([[
     background-color: transparent;
@@ -472,6 +559,7 @@ local function buildColumnVisibilityRow(parent, y)
     padding-left: 4px;
   ]])
   nameLabel:echo(htmlLabel("MultiPlay Columns (click to toggle)", 10, "#e6e6e6", "left", false))
+  setTip(TIPS.mpColumns, rowBg, nameLabel)
 
   local cols = (MPWindow and MPWindow.columnDefs) or {}
   local count = #cols
@@ -490,7 +578,7 @@ local function buildColumnVisibilityRow(parent, y)
     local posInRow = ((i - 1) % perRow) + 1
     local btnsThisRow = math.min(count - ((rowIdx - 1) * perRow), perRow)
     local thisRowW = (btnsThisRow * btnW) + ((btnsThisRow - 1) * gap)
-    local rowStartX = math.floor((DIALOG_WIDTH - (SIDE_PAD * 2) - thisRowW) / 2)
+    local rowStartX = math.floor((ROW_W - thisRowW) / 2)
     local bx = rowStartX + ((posInRow - 1) * (btnW + gap))
     local by = btnY0 + ((rowIdx - 1) * (btnH + rowGap))
     local btn = Geyser.Label:new({
@@ -503,6 +591,8 @@ local function buildColumnVisibilityRow(parent, y)
     btn:setStyleSheet(visible and toggleOnCSS() or toggleOffCSS())
     btn:echo(htmlLabel(col.label, 9, "#ffffff", "center", true))
     btn:setClickCallback("MedUI.OptionsDialog.onColumnToggle", col.key)
+    btn.col = col
+    setTip(columnTip(col, visible), btn)
     local boundBtn = btn
     btn:setOnEnter(function()
       boundBtn:setStyleSheet(boundBtn.onState and toggleOnHoverCSS() or toggleOffHoverCSS())
@@ -517,16 +607,39 @@ local function buildColumnVisibilityRow(parent, y)
 end
 
 
+-- A section's box, with its name across the top; its rows go inside it
+local function buildSection(parent, sec, theme)
+  local box = Geyser.Label:new({
+    name = "MedUIOptSection_" .. sec.key,
+    x = px(sec.x), y = px(sec.y),
+    width = px(COL_W), height = px(sec.height),
+  }, parent)
+  box:setStyleSheet(sectionCSS(theme))
+
+  local head = Geyser.Label:new({
+    name = "MedUIOptSectionHead_" .. sec.key,
+    x = px(12), y = px(4),
+    width = px(COL_W - 24), height = px(SECTION_HEAD - 8),
+  }, box)
+  head:setStyleSheet([[
+    background-color: transparent;
+    border: none;
+    qproperty-alignment: 'AlignVCenter | AlignLeft';
+  ]])
+  head:echo(htmlLabel((sec.label:gsub("&", "&amp;")), 11, "#ffd9a0", "left", true))
+  return box
+end
+
 -- Chat channels (MedChat.catalog): one column per channel, its "own tab"
 -- switch above its "in All" switch, green on and red off
 local function buildChannelsRow(parent, y)
   local row = {type = "channels", key = "chatChannels", buttons = {}}
   local rowBgHeight = CHANNELS_ROW_HEIGHT - 6
-  local innerW = DIALOG_WIDTH - (SIDE_PAD * 2)
+  local innerW = ROW_W
 
   local rowBg = Geyser.Label:new({
     name = "MedUIOptRow_chatChannels",
-    x = px(SIDE_PAD), y = px(y),
+    x = px(ROW_X), y = px(y),
     width = px(innerW), height = px(rowBgHeight),
   }, parent)
   rowBg:setStyleSheet(rowCSS())
@@ -542,6 +655,7 @@ local function buildChannelsRow(parent, y)
     padding-left: 4px;
   ]])
   nameLabel:echo(htmlLabel("Chat Channels (own tab / shown in All)", 10, "#e6e6e6", "left", false))
+  setTip(TIPS.chatChannels, rowBg, nameLabel)
 
   local channels = (MedChat and MedChat.channels and MedChat.channels()) or {}
   local count = #channels
@@ -563,6 +677,7 @@ local function buildChannelsRow(parent, y)
       qproperty-alignment: 'AlignVCenter | AlignRight';
     ]])
     l:echo(htmlLabel(text, 9, "#bbbbbb", "right", false))
+    setTip(TIPS.chatChannels, l)
   end
 
   for i, ch in ipairs(channels) do
@@ -591,7 +706,7 @@ local function buildChannelsRow(parent, y)
   return row
 end
 
---- Recolours the chat channel buttons from MedChat's switches
+--- Recolors the chat channel buttons from MedChat's switches
 function Dialog.refreshChannels(row)
   row = row or (Dialog.rows and Dialog.rows.chatChannels)
   if not (row and row.buttons and MedChat and MedChat.state) then return end
@@ -622,6 +737,7 @@ function Dialog.onColumnToggle(key)
   local visible = not (MedUI.options.mpHiddenColumns and MedUI.options.mpHiddenColumns[key])
   btn.onState = visible
   btn:setStyleSheet(visible and toggleOnCSS() or toggleOffCSS())
+  if btn.col then setTip(columnTip(btn.col, visible), btn) end
 end
 
 
@@ -726,7 +842,7 @@ end
 
 local function eatClick() end
 
--- pos (optional): where to put the panel's top-left corner; centred otherwise
+-- pos (optional): where to put the panel's top-left corner; centered otherwise
 function Dialog.open(pos)
   if Dialog.isOpen then
     Dialog.close()
@@ -787,23 +903,24 @@ function Dialog.open(pos)
   closeX:setOnEnter(function() closeX:setStyleSheet(closeXHoverCSS()) end)
   closeX:setOnLeave(function() closeX:setStyleSheet(closeXCSS()) end)
 
-  local options = MedUI.optionsList
-  local startY = ROWS_TOP
-  local nextY = startY
-  for i, option in ipairs(options) do
-    local y = startY + ((i - 1) * ROW_HEIGHT)
-    Dialog.rows[option.key] = buildRow(Dialog.panel, y, option)
-    nextY = y + ROW_HEIGHT
+  local extraBuilders = {
+    chatChannels = buildChannelsRow,
+    mpColumns = buildColumnVisibilityRow,
+    theme = buildThemeRow,
+    customColor = buildColorRow,
+  }
+  for _, sec in ipairs((layoutSections())) do
+    local box = buildSection(Dialog.panel, sec, theme)
+    local y = SECTION_HEAD
+    for _, option in ipairs(sec.options) do
+      Dialog.rows[option.key] = buildRow(box, y, option)
+      y = y + ROW_HEIGHT
+    end
+    for _, extra in ipairs(sec.extras) do
+      Dialog.rows[extra] = extraBuilders[extra](box, y)
+      y = y + EXTRA_HEIGHT[extra]
+    end
   end
-
-  Dialog.rows.chatChannels = buildChannelsRow(Dialog.panel, nextY)
-  nextY = nextY + CHANNELS_ROW_HEIGHT
-
-  Dialog.rows.mpColumns = buildColumnVisibilityRow(Dialog.panel, nextY)
-  nextY = nextY + COLUMNS_ROW_HEIGHT
-
-  Dialog.rows.theme = buildThemeRow(Dialog.panel, nextY)
-  Dialog.rows.customColor = buildColorRow(Dialog.panel, nextY + ROW_HEIGHT)
 
   -- the resize grip, in the margin below the last row
   local grip = Geyser.Label:new({

@@ -1,5 +1,6 @@
 --[[
   Changelog:
+    2.0.1 - Options grouped into sections (two-column options dialog)
     2.0.0 - Add MultiPlay module, major rework
     1.9.1 - Fix windows resizing when map and chat are hidden
     1.9.0 - Detect MMCP for both original PR and development versions
@@ -516,59 +517,27 @@ end
 
 -- Canonical options definition. Read by both MedUI.config() (text mode)
 -- and MedUI.OptionsDialog (GUI). Keep this as the single source of truth.
+--
+-- Listed section by section, in MedUI.optionSections order: the text list
+-- numbers them in this order (`medui <n>`) and prints a heading per section.
+-- `cmd` is the word for `medui <cmd>` (matched case-insensitively), so
+-- the named commands follow an option wherever it sits in the list.
+MedUI.optionSections = {
+  {key = "gauges",    label = "Gauges"},
+  {key = "map",       label = "Map"},
+  {key = "chat",      label = "Chat"},
+  {key = "multiplay", label = "MultiPlay"},
+  {key = "layout",    label = "Layout & Theme"},
+}
+
 MedUI.optionsList = {
-  {key = "enableGauges",     label = "Enable Gauges",          type = "toggle",
+  -- Gauges
+  {key = "enableGauges",     label = "Enable Gauges",          type = "toggle", section = "gauges", cmd = "gauges",
+    tooltip = "Show the health, mana, movement and breath gauges, with your active buffs and debuffs as icons.",
     helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui gauges<white>' to toggle"},
-  {key = "keepInlineMap",    label = "Keep Inline Map",        type = "toggle",
-    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui inlinemap<white>' to toggle"},
-  {key = "enableTimestamps", label = "Enable Chat Timestamps", type = "toggle",
-    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui timestamp<white>' to toggle"},
-  {key = "mapFontSize",      label = "Map Font Size",          type = "value", min = 6, max = 24,
-    -- Only applied directly when auto-fit is off; with auto-fit on the size is
-    -- recomputed from the map dimensions on every map draw.
-    onChange = function() if MedUI.MedMap and MedUI.MedMap.Console and not MedUI.options.mapAutoFit then MedUI.MedMap.Console:setFontSize(tonumber(MedUI.options.mapFontSize) or 9) end end,
-    helpKey = "<white>'<yellow>medui %d <size><white>' or '<yellow>medui mapFontSize <size><white>' to adjust"},
-  {key = "chatFontSize",     label = "Chat Font Size",         type = "value", min = 6, max = 24,
-    onChange = function() if MedChat and MedChat.EMCOConsole then MedChat.EMCOConsole:setFontSize(tonumber(MedUI.options.chatFontSize) or 8) end end,
-    helpKey = "<white>'<yellow>medui %d <size><white>' or '<yellow>medui chatFontSize <size><white>' to adjust"},
-  {key = "enableMultiPlay",  label = "Enable MultiPlay Module",type = "toggle",
-    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui mp<white>' to toggle"},
-  {key = "mpGaugeMode",      label = "MultiPlay Gauge Mode",   type = "toggle",
-    onChange = function() if MPWindow then MPWindow.setDisplayMode(MedUI.options.mpGaugeMode) end end,
-    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui mpgauges<white>' to toggle"},
-  -- Indexes 1..8 above are referenced by hardcoded `medui ...` aliases
-  -- (medui gauges = 1, ..., medui autotheme = 8). New entries must be added
-  -- after autoDetectTheme so those aliases keep targeting the correct option.
-  {key = "autoDetectTheme",  label = "Auto-Detect Theme",      type = "toggle",
-    onChange = function() if MedUI.options.autoDetectTheme then MedUI.applyClassTheme() end end,
-    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui autotheme<white>' to toggle"},
-  {key = "mpSortByPercent",  label = "Sort HP/Mana by %",      type = "toggle",
-    onChange = function() if MPWindow and MPWindow.Update then MPWindow.Update() end end,
-    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui sortpct<white>' to toggle (off = sort by raw value)"},
-  {key = "mapAutoFit",       label = "Auto-Fit Map Font",      type = "toggle",
-    onChange = function()
-      if not (MedUI.MedMap and MedUI.MedMap.Console) then return end
-      if MedUI.options.mapAutoFit then
-        MedUI.MedMap.fitMapFont()
-      else
-        MedUI.MedMap.Console:setFontSize(tonumber(MedUI.options.mapFontSize) or 9)
-      end
-    end,
-    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui mapautofit<white>' to toggle"},
-  -- Applied by MedUI.Layout.sync() at the end of reconfigure(), which both
-  -- MedUI.config() and the options dialog run after onChange.
-  {key = "useDock",          label = "Docked Layout (5.0+)",   type = "toggle",
-    onChange = function()
-      if MedUI.options.useDock and not (MedUI.Layout and MedUI.Layout.supported()) then
-        MedUI.options.useDock = false
-        cecho("\n<red>MedUI: the docked layout needs Mudlet 5.0 or later.\n")
-        return
-      end
-      MedUI.dockStateMessage()
-    end,
-    helpKey = "<white>'<yellow>medui %d<white>' to toggle, or '<yellow>medui dock<white>' / '<yellow>medui dock off<white>'"},
   -- Applied by MedUI.Gauges.syncPlacement() at the end of Layout.sync()
-  {key = "gaugesInDock",     label = "Gauges in Dock",         type = "toggle",
+  {key = "gaugesInDock",     label = "Gauges in Dock",         type = "toggle", section = "gauges", cmd = "gaugedock",
+    tooltip = "Put the gauges in the dock instead of along the bottom of the screen. Needs Docked Layout to be on.",
     onChange = function()
       local dockOn = MedUI.Layout and MedUI.Layout.supported() and MedUI.options.useDock
       if MedUI.options.gaugesInDock and not dockOn then
@@ -582,11 +551,89 @@ MedUI.optionsList = {
       end
     end,
     helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui gaugedock<white>' to toggle"},
+
+  -- Map
+  {key = "keepInlineMap",    label = "Keep Inline Map",        type = "toggle", section = "map", cmd = "inlinemap",
+    tooltip = "Also leave the map in the main window. Off: the map only appears in the Map window.",
+    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui inlinemap<white>' to toggle"},
+  {key = "mapFontSize",      label = "Map Font Size",          type = "value", min = 6, max = 24, section = "map", cmd = "mapFontSize",
+    tooltip = "The Map window's font size (6-24). Only used while Auto-Fit Map Font is off.",
+    -- Only applied directly when auto-fit is off; with auto-fit on the size is
+    -- recomputed from the map dimensions on every map draw.
+    onChange = function() if MedUI.MedMap and MedUI.MedMap.Console and not MedUI.options.mapAutoFit then MedUI.MedMap.Console:setFontSize(tonumber(MedUI.options.mapFontSize) or 9) end end,
+    helpKey = "<white>'<yellow>medui %d <size><white>' or '<yellow>medui mapFontSize <size><white>' to adjust"},
+  {key = "mapAutoFit",       label = "Auto-Fit Map Font",      type = "toggle", section = "map", cmd = "mapautofit",
+    tooltip = "Use the largest font that fits the whole map in its window, worked out each time the map is drawn. Off: use Map Font Size.",
+    onChange = function()
+      if not (MedUI.MedMap and MedUI.MedMap.Console) then return end
+      if MedUI.options.mapAutoFit then
+        MedUI.MedMap.fitMapFont()
+      else
+        MedUI.MedMap.Console:setFontSize(tonumber(MedUI.options.mapFontSize) or 9)
+      end
+    end,
+    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui mapautofit<white>' to toggle"},
+
+  -- Chat
+  {key = "enableTimestamps", label = "Enable Chat Timestamps", type = "toggle", section = "chat", cmd = "timestamp",
+    tooltip = "Show the time at the start of each line in the Chat window.",
+    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui timestamp<white>' to toggle"},
+  {key = "chatFontSize",     label = "Chat Font Size",         type = "value", min = 6, max = 24, section = "chat", cmd = "chatFontSize",
+    tooltip = "The Chat window's font size (6-24).",
+    onChange = function() if MedChat and MedChat.EMCOConsole then MedChat.EMCOConsole:setFontSize(tonumber(MedUI.options.chatFontSize) or 8) end end,
+    helpKey = "<white>'<yellow>medui %d <size><white>' or '<yellow>medui chatFontSize <size><white>' to adjust"},
+
+  -- MultiPlay
+  {key = "enableMultiPlay",  label = "Enable MultiPlay Module",type = "toggle", section = "multiplay", cmd = "mp",
+    tooltip = "Share stats and commands with your characters in other profiles open in this Mudlet, and show them in the MultiPlay Stats window.",
+    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui mp<white>' to toggle"},
+  {key = "mpGaugeMode",      label = "MultiPlay Gauge Mode",   type = "toggle", section = "multiplay", cmd = "mpgauges",
+    tooltip = "Show health and mana as gauges in the MultiPlay Stats window. Off: plain text.",
+    onChange = function() if MPWindow then MPWindow.setDisplayMode(MedUI.options.mpGaugeMode) end end,
+    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui mpgauges<white>' to toggle"},
+  {key = "mpSortByPercent",  label = "Sort HP/Mana by %",      type = "toggle", section = "multiplay", cmd = "sortPct",
+    tooltip = "When the MultiPlay Stats window is sorted by HP or Mana, sort by percent of maximum. Off: by the raw number.",
+    onChange = function() if MPWindow and MPWindow.Update then MPWindow.Update() end end,
+    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui sortpct<white>' to toggle (off = sort by raw value)"},
   -- the text view's font size; gauge mode scales by it too (MPWindow.lua)
-  {key = "mpFontSize",       label = "MultiPlay Font Size",    type = "value", min = 6, max = 24,
+  {key = "mpFontSize",       label = "MultiPlay Font Size",    type = "value", min = 6, max = 24, section = "multiplay", cmd = "mpFontSize",
+    tooltip = "The MultiPlay Stats window's font size (6-24). Gauge mode scales with it.",
     onChange = function() if MPWindow and MPWindow.applyFontSize then MPWindow.applyFontSize() end end,
     helpKey = "<white>'<yellow>medui %d <size><white>' or '<yellow>medui mpFontSize <size><white>' to adjust"},
+
+  -- Layout & Theme
+  -- Applied by MedUI.Layout.sync() at the end of reconfigure(), which both
+  -- MedUI.config() and the options dialog run after onChange. No `cmd`:
+  -- `medui dock` / `medui dock off` have their own aliases (dockCommand).
+  {key = "useDock",          label = "Docked Layout (5.0+)",   type = "toggle", section = "layout",
+    tooltip = "Stack the Map, Chat and MultiPlay windows in one dock on the right that you can resize and rearrange. Off: each window floats on its own. Needs Mudlet 5.0 or later.",
+    onChange = function()
+      if MedUI.options.useDock and not (MedUI.Layout and MedUI.Layout.supported()) then
+        MedUI.options.useDock = false
+        cecho("\n<red>MedUI: the docked layout needs Mudlet 5.0 or later.\n")
+        return
+      end
+      MedUI.dockStateMessage()
+    end,
+    helpKey = "<white>'<yellow>medui %d<white>' to toggle, or '<yellow>medui dock<white>' / '<yellow>medui dock off<white>'"},
+  {key = "autoDetectTheme",  label = "Auto-Detect Theme",      type = "toggle", section = "layout", cmd = "autotheme",
+    tooltip = "Set the Color Theme from your character's class (warrior, cleric, mage or thief) when you log in.",
+    onChange = function() if MedUI.options.autoDetectTheme then MedUI.applyClassTheme() end end,
+    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui autotheme<white>' to toggle"},
 }
+
+--- The optionsList index for `medui <word>`: a number, or an option's `cmd`
+-- (any case). nil when it is neither.
+function MedUI.optionIndex(word)
+  if not word then return nil end
+  local n = tonumber(word)
+  if n then return MedUI.optionsList[n] and n or nil end
+  word = word:lower()
+  for i, opt in ipairs(MedUI.optionsList) do
+    if opt.cmd and opt.cmd:lower() == word then return i end
+  end
+  return nil
+end
 
 MedUI.buffIconTable = {
     sanc =         {icon="/icons/sanc.png",            active=false, labelName="spell_label_sanc",         buffType="buff",   order=1},
@@ -1088,16 +1135,21 @@ function MedUI.config(arg)
   local args = {}
   for a in arg:gmatch("%S+") do table.insert(args, a) end
 
-  local argNum = tonumber(args[1])
-  if argNum and optionsList[argNum] then
+  -- `medui <n> [value]` or `medui <cmd> [value]`
+  local argNum = MedUI.optionIndex(args[1])
+  if argNum then
     local selectedOption = optionsList[argNum]
 
     if selectedOption.type == "toggle" then
       -- Toggle the option
       MedUI.options[selectedOption.key] = not MedUI.options[selectedOption.key]
     else
-      if args[2] then
-        MedUI.options[selectedOption.key] = args[2]
+      local value = tonumber(args[2])
+      if value then
+        value = math.floor(value)
+        if selectedOption.min and value < selectedOption.min then value = selectedOption.min end
+        if selectedOption.max and value > selectedOption.max then value = selectedOption.max end
+        MedUI.options[selectedOption.key] = value
       end
 
     end
@@ -1109,8 +1161,17 @@ function MedUI.config(arg)
   local YES = "<green>YES"
   local NO = "<red>NO"
 
+  local sectionLabels = {}
+  for _, s in ipairs(MedUI.optionSections or {}) do sectionLabels[s.key] = s.label end
+
 	local str = "\n<DeepSkyBlue>Options:"
+  local lastSection
   for i, option in ipairs(optionsList) do
+
+    if option.section ~= lastSection then
+      lastSection = option.section
+      str = string.format("%s\n<gold>  %s", str, sectionLabels[option.section] or tostring(option.section))
+    end
 
     if option.type == "toggle" then
       local status = MedUI.options[option.key] and YES or NO
@@ -1499,21 +1560,11 @@ if MedUI.configAliases then
 end
 
 MedUI.configAliases = {
+  -- `medui <n>` and the named option commands (`medui gauges`, `medui
+  -- mapFontSize 12`, ...; each option's `cmd`) all go through this one
   tempAlias("^medui\\s*(.*)?$", [[MedUI.config(matches[2])]]),
-  tempAlias("^medui gauges$", [[MedUI.config(1)]]),
-  tempAlias("^medui inlinemap$", [[MedUI.config(2)]]),
-  tempAlias("^medui timestamp$", [[MedUI.config(3)]]),
-  tempAlias("^medui mapFontSize (\\d+)$", [[MedUI.config("4 " .. matches[2])]]),
-  tempAlias("^medui chatFontSize (\\d+)$", [[MedUI.config("5 " .. matches[2])]]),
-  tempAlias("^medui mp$", [[MedUI.config("6")]]),
-  tempAlias("^medui mpgauges$", [[MedUI.config("7")]]),
-  tempAlias("^medui autotheme$", [[MedUI.config("8")]]),
-  tempAlias("^medui sortPct$", [[MedUI.config("9")]]),
-  tempAlias("^medui mapautofit$", [[MedUI.config("10")]]),
   tempAlias("^medui dock(?: on)?$", [[MedUI.dockCommand(true)]]),
   tempAlias("^medui dock off$", [[MedUI.dockCommand(false)]]),
-  tempAlias("^medui gaugedock$", [[MedUI.config("12")]]),
-  tempAlias("^medui mpFontSize (\\d+)$", [[MedUI.config("13 " .. matches[2])]]),
   tempAlias("^medui channels$", [[if MedChat and MedChat.listChannels then MedChat.listChannels() end]]),
   tempAlias("^medui channel (\\S+) (tab|all)$", [[if MedChat and MedChat.channelCommand then MedChat.channelCommand(matches[2], matches[3]) end]]),
   tempAlias("^medui channel(?: (\\S+))?$", [[cecho("\n<DeepSkyBlue>MedUI: '<yellow>medui channel <name> tab<DeepSkyBlue>' or '<yellow>medui channel <name> all<DeepSkyBlue>' (see '<yellow>medui channels<DeepSkyBlue>')\n")]]),
