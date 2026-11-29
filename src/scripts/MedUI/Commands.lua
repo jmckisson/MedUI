@@ -99,7 +99,7 @@ local entries = {
     run = function() MedUI.help() end},
 }
 
--- Ticks and greyed-out state from MedUI.options. Called after every action,
+-- Ticks and grayed-out state from MedUI.options. Called after every action,
 -- at the end of MedUI.reconfigure() and MedUI.applyUIVisibility().
 function C.sync()
   if not C.available or not C.ids then return end

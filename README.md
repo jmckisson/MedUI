@@ -59,7 +59,7 @@ Turn MultiPlay on with `medui mp`.
 Connect to other players' MudMaster chat clients with `chatCall <host>[:<port>]`, then talk with `chatAll`, `chatTo`, `emoteAll` and chat groups (`setGroup`, `cg`). `medui help` lists them all.
 
 ### Themes
-The window frames take a colour from your class (`medui autotheme`) or one you pick: `medui theme warrior|cleric|mage|thief`, or any colour with `medui theme #RRGGBB`.
+The window frames take a color from your class (`medui autotheme`) or one you pick: `medui theme warrior|cleric|mage|thief`, or any color with `medui theme #RRGGBB`.
 
 ### Also included
 - `/<N> <cmd>` repeats a command N times, with `#` replaced by the count.
