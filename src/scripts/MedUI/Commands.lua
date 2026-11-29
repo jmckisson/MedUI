@@ -91,6 +91,9 @@ local entries = {
   {key = "gaugeDock", name = "Gauges in Dock",
     tooltip = "Show the gauges in the dock instead of along the bottom (same as 'medui gaugedock')",
     run = function() toggleOption("gaugesInDock") end},
+  {key = "companions", name = "Companion Bar",
+    tooltip = "Show the bar at the top of the screen with an icon for each companion package (same as 'medui companions')",
+    run = function() toggleOption("companionBar") end},
   {key = "multiplay", name = "MultiPlay",
     tooltip = "Turn the MultiPlay module on or off (same as 'medui mp')",
     run = function() toggleOption("enableMultiPlay") end},
@@ -120,6 +123,7 @@ function C.sync()
   tick("hide", opts.uiHidden)
   tick("dock", docked())
   tick("multiplay", opts.enableMultiPlay)
+  tick("companions", opts.companionBar ~= false)
   tick("gaugeDock", MedUI.Gauges ~= nil and MedUI.Gauges.inDock ~= nil and MedUI.Gauges.inDock())
   enable("dock", dockSupported())
   enable("redock", docked())

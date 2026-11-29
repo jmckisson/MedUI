@@ -92,6 +92,7 @@ MedUI = MedUI or {
     customColor = "#8b1a1a",
     autoDetectTheme = false,
     uiHidden = false,
+    companionBar = true,
   },
   --Stores the location reference of the PNG for each buff and debuff
   --Use with getMudletHomeDir() to get full path
@@ -405,6 +406,8 @@ function MedUI.applyUIVisibility()
   -- In dock mode this shows/hides the dock and its sections to match.
   MedUI.refreshLayout()
 
+  if MedUI.CompanionBar and MedUI.CompanionBar.refresh then MedUI.CompanionBar.refresh() end
+
   -- Extensions menu "Hide UI" tick (Mudlet 5.1+)
   if MedUI.Commands and MedUI.Commands.sync then MedUI.Commands.sync() end
 end
@@ -516,6 +519,7 @@ function MedUI.applyThemeToAllAdjContainers(force)
     end
   end
   if MedUI.Mux and MedUI.Mux.syncTheme then MedUI.Mux.syncTheme() end
+  if MedUI.CompanionBar and MedUI.CompanionBar.restyle then MedUI.CompanionBar.restyle() end
 end
 
 --- Says which layout is on, so a toggle never leaves people guessing.
@@ -657,6 +661,10 @@ MedUI.optionsList = {
     tooltip = "Set the Color Theme from your character's class (warrior, cleric, mage or thief) when you log in.",
     onChange = function() if MedUI.options.autoDetectTheme then MedUI.applyClassTheme() end end,
     helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui autotheme<white>' to toggle"},
+  -- Applied by MedUI.CompanionBar.refresh() at the end of reconfigure()
+  {key = "companionBar",     label = "Companion Bar",          type = "toggle", section = "layout", cmd = "companions",
+    tooltip = "A small bar at the top of the screen with an icon for each installed companion package (MedDummyMeter, MedTrade): click one to open or close its window. Drag it left or right; the arrow collapses it.",
+    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui companions<white>' to toggle, '<yellow>medui companions reset<white>' to center it"},
 }
 
 --- The optionsList index for `medui <word>`: a number, or an option's `cmd`
@@ -1210,7 +1218,7 @@ function MedUI.config(arg)
   -- `medui hide` / `medui show` / `medui showall` have dedicated aliases;
   -- suppress the catch-all options dump so the only output is the action's
   -- own confirmation.
-  if arg == "hide" or arg == "show" or arg == "showall" or arg == "mux" or arg == "redock" or arg == "dock reset" then return end
+  if arg == "hide" or arg == "show" or arg == "showall" or arg == "mux" or arg == "redock" or arg == "dock reset" or arg == "companions reset" then return end
   if arg == "channels" or arg == "channel" or (arg and arg:match("^channel%s")) then return end
   if arg == "dock" or arg == "dock on" or arg == "dock off" then return end
 
@@ -1320,6 +1328,7 @@ function MedUI.config(arg)
     windowCommands[#windowCommands + 1] = {"medui dock reset", "Default dock width, window heights and order"}
   end
   windowCommands[#windowCommands + 1] = {"medui showall", "Re-open Map/Chat/MP windows you closed via their X"}
+  windowCommands[#windowCommands + 1] = {"medui companions reset", "Center the Companion Bar and expand it"}
   for _, c in ipairs(windowCommands) do
     cecho("<DeepSkyBlue>    ")
     cechoLink("<yellow>" .. c[1], [[expandAlias("]] .. c[1] .. [[")]], "Click to run " .. c[1], true)
@@ -1469,6 +1478,11 @@ function MedUI.reconfigure()
       MedUI.Layout.sync()
     end
 
+    -- on or off (options.companionBar), at its saved place and size
+    if MedUI.CompanionBar and MedUI.CompanionBar.refresh then
+      MedUI.CompanionBar.refresh()
+    end
+
     -- Re-assert hidden state last so it overrides the show()/border calls above.
     -- Skipped when not hidden; reconfigure already left everything visible.
     if MedUI.options.uiHidden then
@@ -1509,6 +1523,7 @@ function MedUI.loadOptions()
   if MedUI.options.mpSortDir == nil then MedUI.options.mpSortDir = "asc" end
   if MedUI.options.mpSortByPercent == nil then MedUI.options.mpSortByPercent = false end
   if MedUI.options.mapAutoFit == nil then MedUI.options.mapAutoFit = true end
+  if MedUI.options.companionBar == nil then MedUI.options.companionBar = true end
   if MedUI.options.mpFontSize == nil then
     -- 13 as it always was, but 10 where the Mudlet window is short (a laptop,
     -- or a big screen at high scaling: the size is in scaled pixels)
@@ -1630,6 +1645,9 @@ function MedUI.eventHandler(event, ...)
       stopNamedEventHandler("MedUI", "MedBuffsList")
       stopNamedEventHandler("MedUI", "MedDockDrop")
       stopNamedEventHandler("MedUI", "MedDockPkgUninstall")
+      stopNamedEventHandler("MedUI", "MedCompanionUninstall")
+      stopNamedEventHandler("MedUI", "MedCompanionResize")
+      if MedUI.CompanionBar and MedUI.CompanionBar.deleteAll then MedUI.CompanionBar.deleteAll() end
       stopNamedEventHandler("MedUI", "MedInfoPkgInstall")
       stopNamedEventHandler("MedUI", "MedInfoPkgUninstall")
       stopNamedEventHandler("MedUI", "MedInfoDownloadError")
@@ -1705,6 +1723,7 @@ MedUI.configAliases = {
   tempAlias("^medui channel(?: (\\S+))?$", [[cecho("\n<DeepSkyBlue>MedUI: '<yellow>medui channel <name> tab<DeepSkyBlue>' or '<yellow>medui channel <name> all<DeepSkyBlue>' (see '<yellow>medui channels<DeepSkyBlue>')\n")]]),
   tempAlias("^medui redock$", [[if MedUI.Layout then MedUI.Layout.redockAll() end]]),
   tempAlias("^medui dock reset$", [[if MedUI.Layout then MedUI.Layout.resetSizes() end]]),
+  tempAlias("^medui companions reset$", [[if MedUI.CompanionBar then MedUI.CompanionBar.resetPosition() end]]),
   tempAlias("^medui hide$", [[MedUI.hideUI()]]),
   tempAlias("^medui show$", [[MedUI.showUI()]]),
   tempAlias("^medui showall$", [[MedUI.showAll()]]),

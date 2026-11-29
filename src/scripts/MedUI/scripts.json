@@ -20,6 +20,11 @@
               "isFolder": "no"
        },
        {
+              "name": "CompanionBar",
+              "isActive": "yes",
+              "isFolder": "no"
+       },
+       {
               "name": "MedChat",
               "isActive": "yes",
               "isFolder": "no"

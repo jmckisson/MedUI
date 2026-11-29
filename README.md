@@ -43,6 +43,9 @@ The map, chat, MultiPlay and gauge windows stack in one dock on the right.
 - `medui dock reset` restores the default width, heights and order.
 - `medui dock off` switches to the classic layout, where each window floats on its own, and `medui dock` turns the dock back on.
 
+### Companion Bar
+A small bar at the top of the screen with an icon for each of our companion packages you have installed, such as MedDummyMeter and MedTrade. Click an icon to open or close that package's window; a dot under it means the window is open. Drag the bar left or right, and click its arrow to collapse it to a small tab. It is only there when a companion package is installed. `medui companions` turns it on or off, and `medui companions reset` puts it back in the middle.
+
 ### MultiPlay
 For playing several characters in separate Mudlet profiles at once. A MultiPlay Stats window shows every character's health, mana, movement, breath, class, level and spells, as text or as gauges (`medui mpgauges`), sortable by clicking a column header. Hide columns from the options window, hide characters with `#+h <name>`, and set the font size with `medui mpFontSize <n>`. Send commands to your other profiles:
 
