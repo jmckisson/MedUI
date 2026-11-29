@@ -1,2 +1,0 @@
-MedUI.allBuffsOff()
-MedUI.updateAffects()

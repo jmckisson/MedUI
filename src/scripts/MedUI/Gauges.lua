@@ -102,29 +102,58 @@ local function gaugeCells(x, y, w, h, cols, rows, gap)
   return list
 end
 
--- The largest icon size up to sMax at which n icons fit in the area (never
--- below iconMin; icons that still don't fit are left out), and their places
-local function flowIcons(area, n, sMax, cfg)
-  local sp = cfg.buffGap
-  local function fits(s)
-    local perRow = floor((area.w + sp) / (s + sp))
-    local rows = floor((area.h + sp) / (s + sp))
-    return perRow * rows >= n
+-- The divider between the debuffs and the buffs: its share of an icon
+local function dividerSize(s)
+  return math.max(4, floor(s / 3))
+end
+
+-- Places for n icons of size s in the area, left to right and top to
+-- bottom. After the first brk icons (the debuffs) and before the rest comes
+-- a divider: upright between them on a row, or across the gap between two
+-- rows when the debuffs end a row.
+-- @return places (as many as fit, in order), divider rect or nil, and
+--   whether all n fit
+local function flowAt(area, n, s, brk, sp)
+  local places, divider = {}, nil
+  if area.w < s or area.h < s then return places, nil, n == 0 end
+  local div = dividerSize(s)
+  local x, y = 0, 0
+  local pending
+  for i = 1, n do
+    if x > 0 and x + s > area.w then
+      x, y = 0, y + s + sp
+    end
+    if y + s > area.h then return places, divider, false end
+    places[i] = {x = area.x + x, y = area.y + y}
+    if pending then divider, pending = pending, nil end
+    x = x + s + sp
+    if i == brk and brk < n then
+      if x + div + sp + s <= area.w then
+        pending = {x = area.x + x, y = area.y + y, w = div, h = s}
+        x = x + div + sp
+      else
+        pending = {x = area.x, y = area.y + y + s + sp, w = x - sp, h = div}
+        x, y = 0, y + s + sp + div + sp
+      end
+    end
   end
+  return places, divider, true
+end
+
+-- The largest icon size up to sMax at which n icons (brk of them debuffs,
+-- then a divider) fit in the area, never below iconMin; icons that still
+-- don't fit are left out, buffs before debuffs since debuffs come first
+local function flowIcons(area, n, sMax, cfg, brk)
+  local sp = cfg.buffGap
+  brk = brk or 0
   local s = floor(math.max(cfg.iconMin, math.min(sMax, area.h, area.w)))
-  while s > cfg.iconMin and not fits(s) do
+  while s > cfg.iconMin do
+    local _, _, all = flowAt(area, n, s, brk, sp)
+    if all then break end
     s = s - 1
   end
-  local perRow = floor((area.w + sp) / (s + sp))
-  local maxRows = floor((area.h + sp) / (s + sp))
-  local places = {}
-  if perRow < 1 or maxRows < 1 then return s, places end
-  for i = 0, n - 1 do
-    local r = floor(i / perRow)
-    if r >= maxRows then break end
-    places[#places + 1] = {x = area.x + (i % perRow) * (s + sp), y = area.y + r * (s + sp)}
-  end
-  return s, places
+  local places, divider = flowAt(area, n, s, brk, sp)
+  return s, places, divider
 end
 
 local function score(gh, cw, cfg)
@@ -132,12 +161,14 @@ local function score(gh, cw, cfg)
   return s * math.min(1, (cw / gh) / cfg.aspect)
 end
 
---- The panel's layout for a W x H panel showing n buff icons.
+--- The panel's layout for a W x H panel showing n buff icons, the first
+-- nDebuffs of them debuffs (followed by a divider).
 -- The gauges' places depend only on W and H, so a buff coming or going never
 -- moves them; n only decides how big the icons can be.
 -- @return {cols, rows, mode ("band" or "side"), gh, gauges = {4 rects},
---   area = rect, icon = size, buffs = {n places, fewer if they don't fit}}
-function G.computeLayout(W, H, n, cfg)
+--   area = rect, icon = size, buffs = {n places, fewer if they don't fit},
+--   divider = rect or nil}
+function G.computeLayout(W, H, n, cfg, nDebuffs)
   cfg = cfg or G.layoutConfig
   n = n or 0
   local pad, gap = cfg.pad, cfg.gap
@@ -202,7 +233,7 @@ function G.computeLayout(W, H, n, cfg)
   best.area.h = math.max(0, floor(best.area.h))
   best.area.w = math.max(0, floor(best.area.w))
   best.area.y = floor(best.area.y)
-  best.icon, best.buffs = flowIcons(best.area, n, best.iconMax, cfg)
+  best.icon, best.buffs, best.divider = flowIcons(best.area, n, best.iconMax, cfg, nDebuffs)
   return best
 end
 
@@ -292,6 +323,7 @@ end
 -- A stale strip (script state survived but its widgets did not) is rebuilt
 if G.strip and G.strip:get_width() == 0 then
   G.strip, G.section, G.panel, G.band, G.bg, G.widgets = nil, nil, nil, nil, nil, nil
+  G.divider, G.fxLabels = nil, {}
   MedBuffsNBars.Panel = nil
   if MedUI.buffIconTable then
     for _, v in pairs(MedUI.buffIconTable) do v.label = nil end
@@ -746,28 +778,75 @@ function G.setVital(key, current, max)
   w.number:echo(numberText(key))
 end
 
+-- The icons to show, debuffs first, each group in buff-table order, and how
+-- many of them are debuffs. An icon fading out after its buff was lost
+-- (v.fading) keeps its place until the fade ends.
 local function activeBuffs()
-  local list = {}
+  local debuffs, buffs = {}, {}
   local sorted = MedBuffsNBars.sortedBuffTable or (MedUI.sortedBuffsTable and MedUI.sortedBuffsTable()) or {}
   for _, v in ipairs(sorted) do
-    if v.active and v.label then list[#list + 1] = v end
+    if (v.active or v.fading) and v.label then
+      local group = v.buffType == "debuff" and debuffs or buffs
+      group[#group + 1] = v
+    end
   end
-  return list
+  local nDebuffs = #debuffs
+  for _, v in ipairs(buffs) do debuffs[#debuffs + 1] = v end
+  return debuffs, nDebuffs
+end
+
+-- The thin red line between the debuffs and the buffs
+local function dividerLabel()
+  if not G.divider then
+    G.divider = Geyser.Label:new({
+      name = "MedUI Buff Divider", x = 0, y = 0, width = 2, height = 10,
+    }, G.panel)
+    G.divider:setStyleSheet("background-color: rgba(225, 55, 55, 220); border-radius: 1px;")
+    G.hookMenu(G.divider)
+  end
+  return G.divider
+end
+
+local function placeDivider(lay)
+  local d = lay.divider
+  if not d then
+    if G.divider then G.divider:hide() end
+    return
+  end
+  local line = math.max(2, floor(lay.icon / 12))
+  local x, y, w, h
+  if d.h >= d.w then
+    -- upright, between two icons on a row
+    h = floor(lay.icon * 0.8)
+    x, y, w = d.x + floor((d.w - line) / 2), d.y + floor((d.h - h) / 2), line
+  else
+    -- across, between two rows
+    w = floor(d.w * 0.9)
+    x, y, h = d.x + floor((d.w - w) / 2), d.y + floor((d.h - line) / 2), line
+  end
+  local l = dividerLabel()
+  l:move(x, y)
+  l:resize(w, h)
+  l:show()
 end
 
 -- Buff icons go where the layout says; those it has no room for are hidden.
 -- show() is safe while the panel is hidden: Geyser only clears the flag then.
+-- Each placed icon remembers its slot for the gain/loss effects.
 local function placeBuffs(lay, buffs)
   for i, v in ipairs(buffs) do
     local p = lay.buffs[i]
     if p then
+      v.slot = {x = p.x, y = p.y, s = lay.icon}
       v.label:move(p.x, p.y)
       v.label:resize(lay.icon, lay.icon)
       v.label:show()
     else
+      v.slot = nil
       v.label:hide()
     end
   end
+  placeDivider(lay)
 end
 
 local function panelSize()
@@ -783,8 +862,8 @@ function G.relayout(force)
   if W <= 0 or H <= 0 then return end
   if not force and W == G._w and H == G._h then return end
   G._w, G._h = W, H
-  local buffs = activeBuffs()
-  local lay = G.computeLayout(W, H, #buffs)
+  local buffs, nDebuffs = activeBuffs()
+  local lay = G.computeLayout(W, H, #buffs, nil, nDebuffs)
   applyGauges(lay)
   if MedUI.options and MedUI.options.enableGauges and not MedUI.options.uiHidden then
     placeBuffs(lay, buffs)
@@ -796,8 +875,167 @@ function G.placeBuffs()
   if not G.panel then return end
   local W, H = panelSize()
   if W <= 0 or H <= 0 then return end
-  local buffs = activeBuffs()
-  placeBuffs(G.computeLayout(W, H, #buffs), buffs)
+  local buffs, nDebuffs = activeBuffs()
+  placeBuffs(G.computeLayout(W, H, #buffs, nil, nDebuffs), buffs)
+end
+
+---------------------------------------------------------------------------------
+-- Gain and loss effects
+--
+-- A label laid over an icon (click-through, so its tooltip and menu still
+-- work) draws a ring and a dimming, stepped by tempTimers:
+--   buff gained     the icon pops larger and back; a gold ring fades out
+--   debuff gained   the same pop; a red ring pulses three times, then fades
+--   buff lost       the icon dims under a gray x for 2s, then the rest close up
+--   debuff lost     the same dimming under a fading green ring
+-- A full list (Char.Afflictions.List, at login) updates quietly.
+---------------------------------------------------------------------------------
+
+G.fxLabels = G.fxLabels or {}
+
+local FX_STEP = 0.075
+local GOLD, RED, GREEN, GRAY = {240, 190, 60}, {255, 50, 50}, {70, 215, 100}, {200, 200, 210}
+
+local function overlayFor(v)
+  local l = G.fxLabels[v.labelName]
+  if not l then
+    l = Geyser.Label:new({
+      name = v.labelName .. "_fx", x = 0, y = 0, width = 10, height = 10,
+    }, G.panel)
+    pcall(l.enableClickthrough, l)
+    G.fxLabels[v.labelName] = l
+  end
+  return l
+end
+
+-- The icon at k times its size, about its slot's center
+local function scaleIcon(v, k)
+  local sl = v.slot
+  if not (sl and v.label) then return end
+  local s2 = floor(sl.s * k + 0.5)
+  local off = floor((s2 - sl.s) / 2)
+  v.label:move(sl.x - off, sl.y - off)
+  v.label:resize(s2, s2)
+end
+
+-- The overlay over the icon's slot: a ring of the given color and opacity
+-- (0..1), the icon dimmed by dim (0..1), and an optional mark in the middle
+local function drawOverlay(v, ring, alpha, dim, mark)
+  local sl = v.slot
+  if not sl then return end
+  local l = overlayFor(v)
+  local grow = math.max(1, floor(sl.s / 10))
+  local width = math.max(2, floor(sl.s / 10))
+  l:move(sl.x - grow, sl.y - grow)
+  l:resize(sl.s + 2 * grow, sl.s + 2 * grow)
+  l:setStyleSheet(string.format(
+    "background-color: rgba(18, 18, 22, %d); border: %dpx solid rgba(%d, %d, %d, %d); border-radius: %dpx;",
+    floor(dim * 255), width, ring[1], ring[2], ring[3], floor(alpha * 255), floor(sl.s / 5)))
+  if mark then
+    l:echo(string.format("<center><span style='color: rgba(%d,%d,%d,%d); font-size: %dpx; font-weight: bold;'>%s</span></center>",
+      GRAY[1], GRAY[2], GRAY[3], floor(math.min(1, dim * 1.6) * 255), floor(sl.s * 0.7), mark))
+  else
+    l:echo("")
+  end
+  l:show()
+  l:raise()
+end
+
+--- Stops an icon's effect: its timers, its overlay, its size; and ends a
+-- fade-out (without laying the icons out again)
+function G.cancelFx(v)
+  local fx = v.fx
+  if fx then
+    for _, id in ipairs(fx.timers) do killTimer(id) end
+    v.fx = nil
+  end
+  v.fading = nil
+  local l = G.fxLabels[v.labelName]
+  if l then l:hide() end
+  if v.slot and v.label then scaleIcon(v, 1) end
+end
+
+function G.cancelAllFx()
+  for _, v in pairs(MedUI.buffIconTable or {}) do
+    if v.fx or v.fading then G.cancelFx(v) end
+  end
+end
+
+-- Runs frame(t) every FX_STEP seconds for `duration` seconds, then done()
+local function animate(v, duration, frame, done)
+  local fx = {timers = {}}
+  v.fx = fx
+  local steps = math.ceil(duration / FX_STEP)
+  for i = 0, steps do
+    local t = math.min(duration, i * FX_STEP)
+    fx.timers[#fx.timers + 1] = tempTimer(t, function()
+      if v.fx ~= fx then return end
+      frame(t)
+      if i == steps then
+        v.fx = nil
+        if done then done() end
+      end
+    end)
+  end
+end
+
+local function effectsShown()
+  return G.panel ~= nil and MedUI.options ~= nil and MedUI.options.enableGauges
+    and not MedUI.options.uiHidden
+end
+
+--- A buff or debuff was gained; call after laying the icons out, so the
+-- icon has its slot
+function G.buffGained(v)
+  if not effectsShown() or not v.slot then return end
+  local debuff = v.buffType == "debuff"
+  local ring = debuff and RED or GOLD
+  local duration = debuff and 2.1 or 1.5
+  if v.label then v.label:raise() end
+  animate(v, duration, function(t)
+    -- pop: 125% back to 100% over the first 0.3s
+    scaleIcon(v, t < 0.3 and (1.25 - 0.25 * (t / 0.3)) or 1)
+    local alpha
+    if debuff then
+      -- three pulses over 1.8s, fading out to the end
+      local pulse = 0.55 + 0.45 * math.cos(2 * math.pi * 3 * t / 1.8)
+      alpha = pulse * math.max(0, 1 - math.max(0, t - 1.2) / (duration - 1.2))
+    else
+      alpha = 1 - t / duration
+    end
+    drawOverlay(v, ring, alpha, 0)
+  end, function()
+    G.cancelFx(v)
+  end)
+end
+
+--- A buff or debuff was lost: the icon keeps its place, dimming, for 2s,
+-- then the icons are laid out without it
+function G.buffLost(v)
+  if not effectsShown() or not v.slot then
+    v.fading = nil
+    return
+  end
+  local debuff = v.buffType == "debuff"
+  v.fading = true
+  animate(v, 2.0, function(t)
+    local f = t / 2.0
+    if debuff then
+      drawOverlay(v, GREEN, 1 - f, 0.25 + 0.55 * f)
+    else
+      drawOverlay(v, GRAY, 0.5 * (1 - f), 0.25 + 0.55 * f, "&#10005;")
+    end
+  end, function()
+    G.cancelFx(v)
+    if MedUI.updateAffects then MedUI.updateAffects() end
+  end)
+end
+
+--- Hides the divider and every effect (the buffs being hidden or redrawn
+-- from scratch)
+function G.hideBuffExtras()
+  G.cancelAllFx()
+  if G.divider then G.divider:hide() end
 end
 
 --- Builds the panel and its home; safe to call again

@@ -93,28 +93,6 @@ MedUI = MedUI or {
     autoDetectTheme = false,
     uiHidden = false,
   },
-  affTable = {
-    ["Armor"]                 = "armor",
-    ["Bless"]                 = "bless",
-    ["Breathe Water"]         = "breathwater",
-    ["Detect Invisibility"]   = "detectinv",
-    ["Fire Protection"]       = "protfire",
-    ["Fireshield"]            = "fireshield",
-    ["Ice Protection"]        = "protice",
-    ["Iceshield"]             = "iceshield",
-    ["Infravision"]           = "infravision",
-    ["Levitate"]              = "levitate",
-    ["Lightning Protection"]  = "protlightning",
-    ["Manashield"]            = "manashield",
-    ["Phantasmal Images"]     = "phanimages",
-    ["Protection From Evil"]  = "protfromevil",
-    ["Protection From Good"]  = "protfromgood",
-    ["Quickness"]             = "quickness",
-    ["Sanctuary"]             = "sanc",
-    ["Sense Life"]            = "senselife",
-    ["Shield"]                = "shield",
-    ["Strength"]              = "strength",
-  },
   --Stores the location reference of the PNG for each buff and debuff
   --Use with getMudletHomeDir() to get full path
   iconLocation = "/MedUI"
@@ -123,6 +101,44 @@ MedUI = MedUI or {
 -- Set on every load: an upgrade installed without restarting Mudlet keeps
 -- the old MedUI table, and with it the old version
 MedUI.version = "__VERSION__"
+
+-- GMCP Char.Afflictions name -> MedUI.buffIconTable key, with the names as
+-- the game's spell table spells them (affShortName() ignores case). Set on
+-- every load for the same reason as the version: an old copy kept from
+-- before an upgrade would miss the new names. The lowercase lookup built
+-- from it is dropped so it is rebuilt from this one.
+MedUI.affTable = {
+  ["Armor"]                 = "armor",
+  ["Bless"]                 = "bless",
+  ["Blindness"]             = "blind",
+  ["Breathe Water"]         = "breathwater",
+  ["Curse"]                 = "curse",
+  ["Detect Evil"]           = "detectevil",
+  ["Detect Good"]           = "detectgood",
+  ["Detect Invisibility"]   = "detectinv",
+  ["Detect Magic"]          = "detectmagic",
+  ["Fire Protection"]       = "protfire",
+  ["Fireshield"]            = "fireshield",
+  ["Ice Protection"]        = "protice",
+  ["Iceshield"]             = "iceshield",
+  ["Infravision"]           = "infravision",
+  ["Invisibility"]          = "invisibility",
+  ["Levitate"]              = "levitate",
+  ["Lightning Protection"]  = "protlightning",
+  ["Manashield"]            = "manashield",
+  ["Phantasmal Images"]     = "phanimages",
+  ["Plague"]                = "plague",
+  ["Poison"]                = "poison",
+  ["Protection From Evil"]  = "protfromevil",
+  ["Protection From Good"]  = "protfromgood",
+  ["Quickness"]             = "quickness",
+  ["Sanctuary"]             = "sanc",
+  ["Sense Life"]            = "senselife",
+  ["Shield"]                = "shield",
+  ["Stone Skin"]            = "stoneskin",
+  ["Strength"]              = "strength",
+}
+MedUI._affTableLower = nil
 
 -- Qt draws a label's tooltip with the label's own stylesheet, so a buff
 -- icon's tooltip had the icon behind its text and an options row's was
@@ -657,30 +673,35 @@ function MedUI.optionIndex(word)
 end
 
 MedUI.buffIconTable = {
-    sanc =         {icon="/icons/sanc.png",            active=false, labelName="spell_label_sanc",         buffType="buff",   order=1},
-    fireshield =   {icon="/icons/fireshield.png",      active=false, labelName="spell_label_fireshield",   buffType="buff",   order=2},
-    iceshield =    {icon="/icons/iceshield.png",       active=false, labelName="spell_label_iceshield",    buffType="buff",   order=3},
-    protfire =     {icon="/icons/prot_fire.png",       active=false, labelName="spell_label_protfire",     buffType="buff",   order=4},
-    protice =      {icon="/icons/prot_ice.png",        active=false, labelName="spell_label_protice",      buffType="buff",   order=5},
-    protlightning ={icon="/icons/prot_lightning.png",  active=false, labelName="spell_label_protlightning",buffType="buff",   order=6},
-    manashield =   {icon="/icons/manashield.png",      active=false, labelName="spell_label_manashield",   buffType="buff",   order=7},
-    phanimages =   {icon="/icons/phanimages.png",      active=false, labelName="spell_label_phanimages",   buffType="buff",   order=8},
-    quickness =    {icon="/icons/quickness.png",       active=false, labelName="spell_label_quickness",    buffType="buff",   order=9},
-    levitate =     {icon="/icons/levitate.png",        active=false, labelName="spell_label_levitate",     buffType="buff",   order=10},
-    breathwater =  {icon="/icons/breathwater.png",     active=false, labelName="spell_label_breathwater",  buffType="buff",   order=11},
-    strength =     {icon="/icons/strength.png",        active=false, labelName="spell_label_strength",     buffType="buff",   order=12},
-    armor =        {icon="/icons/armor.png",           active=false, labelName="spell_label_armor",        buffType="buff",   order=13},
-    bless =        {icon="/icons/bless.png",           active=false, labelName="spell_label_bless",        buffType="buff",   order=14},
-    stoneskin =    {icon="/icons/stoneskin_shield.png",active=false, labelName="spell_label_stoneskin",    buffType="buff",   order=15},
-    shield =       {icon="/icons/shield.png",          active=false, labelName="spell_label_shield",       buffType="buff",   order=16},
-    protfromgood = {icon="/icons/protfromgood.png",    active=false, labelName="spell_label_protfromgood", buffType="buff",   order=17},
-    blind =        {icon="/icons/blind.png",           active=false, labelName="spell_label_blind",        buffType="debuff", order=18},
-    infravision =  {icon="/icons/infravision.png",     active=false, labelName="spell_label_infravision",  buffType="buff",   order=19},
-    detectevil =   {icon="/icons/detect_evil.png",     active=false, labelName="spell_label_detectevil",   buffType="buff",   order=20},
-    detectgood =   {icon="/icons/detect_good.png",     active=false, labelName="spell_label_detectgood",   buffType="buff",   order=21},
-    detectinv =    {icon="/icons/detect_inv.png",      active=false, labelName="spell_label_detectinv",    buffType="buff",   order=22},
-    detectmagic =  {icon="/icons/detect_magic.png",    active=false, labelName="spell_label_detectmagic",  buffType="buff",   order=23},
-    senselife =    {icon="/icons/senselife.png",       active=false, labelName="spell_label_senselife",    buffType="buff",   order=24},
+    sanc =         {name="Sanctuary", icon="/icons/sanc.png",            active=false, labelName="spell_label_sanc",         buffType="buff",   order=1},
+    fireshield =   {name="Fireshield", icon="/icons/fireshield.png",      active=false, labelName="spell_label_fireshield",   buffType="buff",   order=2},
+    iceshield =    {name="Iceshield", icon="/icons/iceshield.png",       active=false, labelName="spell_label_iceshield",    buffType="buff",   order=3},
+    protfire =     {name="Fire Protection", icon="/icons/prot_fire.png",       active=false, labelName="spell_label_protfire",     buffType="buff",   order=4},
+    protice =      {name="Ice Protection", icon="/icons/prot_ice.png",        active=false, labelName="spell_label_protice",      buffType="buff",   order=5},
+    protlightning ={name="Lightning Protection", icon="/icons/prot_lightning.png",  active=false, labelName="spell_label_protlightning",buffType="buff",   order=6},
+    manashield =   {name="Manashield", icon="/icons/manashield.png",      active=false, labelName="spell_label_manashield",   buffType="buff",   order=7},
+    phanimages =   {name="Phantasmal Images", icon="/icons/phanimages.png",      active=false, labelName="spell_label_phanimages",   buffType="buff",   order=8},
+    quickness =    {name="Quickness", icon="/icons/quickness.png",       active=false, labelName="spell_label_quickness",    buffType="buff",   order=9},
+    levitate =     {name="Levitate", icon="/icons/levitate.png",        active=false, labelName="spell_label_levitate",     buffType="buff",   order=10},
+    breathwater =  {name="Breathe Water", icon="/icons/breathwater.png",     active=false, labelName="spell_label_breathwater",  buffType="buff",   order=11},
+    strength =     {name="Strength", icon="/icons/strength.png",        active=false, labelName="spell_label_strength",     buffType="buff",   order=12},
+    armor =        {name="Armor", icon="/icons/armor.png",           active=false, labelName="spell_label_armor",        buffType="buff",   order=13},
+    bless =        {name="Bless", icon="/icons/bless.png",           active=false, labelName="spell_label_bless",        buffType="buff",   order=14},
+    stoneskin =    {name="Stoneskin", icon="/icons/stoneskin_shield.png",active=false, labelName="spell_label_stoneskin",    buffType="buff",   order=15},
+    shield =       {name="Shield", icon="/icons/shield.png",          active=false, labelName="spell_label_shield",       buffType="buff",   order=16},
+    protfromgood = {name="Protection From Good", icon="/icons/protfromgood.png",    active=false, labelName="spell_label_protfromgood", buffType="buff",   order=17},
+    blind =        {name="Blind (debuff)", icon="/icons/blind.png",           active=false, labelName="spell_label_blind",        buffType="debuff", order=18},
+    infravision =  {name="Infravision", icon="/icons/infravision.png",     active=false, labelName="spell_label_infravision",  buffType="buff",   order=19},
+    detectevil =   {name="Detect Evil", icon="/icons/detect_evil.png",     active=false, labelName="spell_label_detectevil",   buffType="buff",   order=20},
+    detectgood =   {name="Detect Good", icon="/icons/detect_good.png",     active=false, labelName="spell_label_detectgood",   buffType="buff",   order=21},
+    detectinv =    {name="Detect Invisibility", icon="/icons/detect_inv.png",      active=false, labelName="spell_label_detectinv",    buffType="buff",   order=22},
+    detectmagic =  {name="Detect Magic", icon="/icons/detect_magic.png",    active=false, labelName="spell_label_detectmagic",  buffType="buff",   order=23},
+    senselife =    {name="Sense Life", icon="/icons/senselife.png",       active=false, labelName="spell_label_senselife",    buffType="buff",   order=24},
+    protfromevil = {name="Protection From Evil", icon="/icons/protfromevil.png", active=false, labelName="spell_label_protfromevil", buffType="buff", order=25},
+    invisibility = {name="Invisibility", icon="/icons/invisibility.png",   active=false, labelName="spell_label_invisibility", buffType="buff",   order=26},
+    curse =        {name="Curse (debuff)", icon="/icons/cursed.png",       active=false, labelName="spell_label_curse",        buffType="debuff", order=27},
+    plague =       {name="Plague (debuff)", icon="/icons/plague.png",      active=false, labelName="spell_label_plague",       buffType="debuff", order=28},
+    poison =       {name="Poison (debuff)", icon="/icons/poison.png",      active=false, labelName="spell_label_poison",       buffType="debuff", order=29},
   }
 
 
@@ -911,13 +932,13 @@ function MedUI.initAffects()
         width = "30px", height = "30px",
       }, panel)
       local medPicImageLoc = getMudletHomeDir() .. MedUI.iconLocation .. v.icon
-      v.label:setStyleSheet([[
-        border-image:url(]]..medPicImageLoc..[[);
-      ]])
+      v.label:setStyleSheet(MedUI.withTooltipCSS("border-image:url(" .. medPicImageLoc .. ");"))
       -- right-click opens the gauges window's menu
       if MedUI.Gauges and MedUI.Gauges.hookMenu then MedUI.Gauges.hookMenu(v.label) end
       v.label:hide()
     end
+    -- hovering an icon names the buff
+    if v.name then pcall(v.label.setToolTip, v.label, v.name) end
   end
 end
 
@@ -949,6 +970,9 @@ function MedUI.updateAffects()
 
   if MedUI.options.enableGauges then
     MedUI.buildAffects()
+  elseif MedUI.Gauges and MedUI.Gauges.hideBuffExtras then
+    -- the divider and any gain/loss effect go with the icons
+    MedUI.Gauges.hideBuffExtras()
   end
 end
 
@@ -972,9 +996,9 @@ function MedUI.sortedBuffsTable()
   return sortedBuffTable
 end
 
---Turns off all buffs in the table itself. Used with "SC" and "SC A" to clear buffs and reset them
--- Provides a way to resync buffs when first logging on.
--- It can also fix buffs that may have fallen off but not been caught by trigger for whatever reason.
+--Turns off all buffs in the table itself. Nothing calls it now that GMCP
+-- (Char.Afflictions Add/Remove/List) keeps the icons in step; `sc a` used to,
+-- through a trigger that also needed per-buff line triggers to turn them back on.
 function MedUI.allBuffsOff()
   for k, v in pairs(MedUI.buffIconTable) do
     v.active = false
@@ -1047,10 +1071,16 @@ function MedUI.updateAfflictionAdd()
   local added = gmcp.Char.Afflictions.Add
   if not added or not added.name then return end
   local shortName = affShortName(added.name)
-  if shortName and MedUI.buffIconTable[shortName] then
-    MedUI.buffIconTable[shortName].active = true
-    MedUI.updateAffects()
-  end
+  local v = shortName and MedUI.buffIconTable[shortName]
+  if not v then return end
+  -- a second affect of a buff already shown (Bless brings two) changes
+  -- nothing; one coming back while it fades out is gained again
+  if v.active and not v.fading then return end
+  local G = MedUI.Gauges
+  if G and G.cancelFx then G.cancelFx(v) end
+  v.active = true
+  MedUI.updateAffects()
+  if G and G.buffGained then G.buffGained(v) end
 end
 
 
@@ -1060,10 +1090,14 @@ function MedUI.updateAfflictionRemove()
   local removed = gmcp.Char.Afflictions.Remove
   if not removed then return end
   local shortName = affShortName(removed)
-  if shortName and MedUI.buffIconTable[shortName] then
-    MedUI.buffIconTable[shortName].active = false
-    MedUI.updateAffects()
-  end
+  local v = shortName and MedUI.buffIconTable[shortName]
+  if not (v and v.active) then return end
+  v.active = false
+  -- the icon dims in place for a moment (v.fading) before the rest close up
+  local G = MedUI.Gauges
+  if G and G.cancelFx then G.cancelFx(v) end
+  if G and G.buffLost then G.buffLost(v) end
+  MedUI.updateAffects()
 end
 
 
@@ -1075,6 +1109,10 @@ function MedUI.updateAfflictionsList()
   if not gmcp.Char or not gmcp.Char.Afflictions or not gmcp.Char.Afflictions.List then return end
   local entries = gmcp.Char.Afflictions.List.afflictions
   if type(entries) ~= "table" then return end
+  MedUI._affListReceived = true
+
+  -- a whole list (at login) is applied quietly, without gain/loss effects
+  if MedUI.Gauges and MedUI.Gauges.cancelAllFx then MedUI.Gauges.cancelAllFx() end
 
   for _, short in pairs(MedUI.affTable) do
     if MedUI.buffIconTable[short] then
@@ -1088,6 +1126,24 @@ function MedUI.updateAfflictionsList()
     end
   end
   MedUI.updateAffects()
+end
+
+
+--- Asks the game for the whole list of afflictions (a Char.Afflictions.List
+-- comes back), once per login: on the first gmcp.Char.Info after
+-- connecting, and after resetProfile() (force), which starts the buff
+-- table over. The game answers one request per 10 seconds, so if no list
+-- has come in 12 seconds later it asks once more.
+function MedUI.requestAfflictions(force)
+  if MedUI._affRequested and not force then return end
+  MedUI._affRequested = true
+  MedUI._affListReceived = false
+  sendGMCP("Char.Afflictions.Get")
+  if MedUI._affRetryTimer then killTimer(MedUI._affRetryTimer) end
+  MedUI._affRetryTimer = tempTimer(12, function()
+    MedUI._affRetryTimer = nil
+    if not MedUI._affListReceived then sendGMCP("Char.Afflictions.Get") end
+  end)
 end
 
 
@@ -1488,6 +1544,8 @@ function MedUI.eventHandler(event, ...)
     elseif event == "sysLoadEvent" then
       MedUI.doConnectionSetup()
       closeMapWidget()
+      -- false: after resetProfile(), which starts the buff table over
+      if arg[1] == false then MedUI.requestAfflictions(true) end
 
     elseif event == "sysInstallPackage" and arg[1] == "MedUI" then
       MedUI.doConnectionSetup()
@@ -1496,6 +1554,8 @@ function MedUI.eventHandler(event, ...)
       closeMapWidget()
 
     elseif event == "sysConnectionEvent" then
+      -- a new login: ask for the whole buff list once Char.Info arrives
+      MedUI._affRequested = false
       tempTimer(5, function()
         sendGMCP("Client.GUI.Version", "{\"version\":\""..MedUI.version.."\"}")
       end)
@@ -1518,6 +1578,9 @@ function MedUI.eventHandler(event, ...)
       stopNamedEventHandler("MedUI", "MedUIInstall")
       stopNamedEventHandler("MedUI", "MedUIUninstall")
       stopNamedEventHandler("MedUI", "MedLoginHandler")
+      stopNamedEventHandler("MedUI", "MedAffRequest")
+      if MedUI._affRetryTimer then killTimer(MedUI._affRetryTimer) MedUI._affRetryTimer = nil end
+      if MedUI.Gauges and MedUI.Gauges.cancelAllFx then MedUI.Gauges.cancelAllFx() end
       stopNamedEventHandler("MedUI", "MedClassThemeHandler")
       stopNamedEventHandler("MedUI", "MedBuffsNBars")
       stopNamedEventHandler("MedUI", "MedBuffsAdd")
@@ -1699,4 +1762,10 @@ registerNamedEventHandler("MedUI", "MedUIUninstall", "sysUninstallPackage", "Med
 registerNamedEventHandler("MedUI", "MedLoginHandler", "gmcp.Char.Info", "MedUI.doConnectionSetup")
 registerNamedEventHandler("MedUI", "MedClassThemeHandler", "gmcp.Char.Info", "MedUI.applyClassTheme")
 registerNamedEventHandler("MedUI", "MedConnectHandler", "sysConnectionEvent", "MedUI.eventHandler")
+
+-- the whole buff list, once per login (MedUI.requestAfflictions)
+function MedUI.onCharInfoAfflictions()
+  MedUI.requestAfflictions()
+end
+registerNamedEventHandler("MedUI", "MedAffRequest", "gmcp.Char.Info", "MedUI.onCharInfoAfflictions")
 
