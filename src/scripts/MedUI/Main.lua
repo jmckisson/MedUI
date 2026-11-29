@@ -124,6 +124,27 @@ MedUI = MedUI or {
 -- the old MedUI table, and with it the old version
 MedUI.version = "__VERSION__"
 
+-- Qt draws a label's tooltip with the label's own stylesheet, so a buff
+-- icon's tooltip had the icon behind its text and an options row's was
+-- almost see-through. withTooltipCSS keeps a label's css on the label
+-- (QLabel {...}) and gives its tooltip a solid style of its own; it
+-- overrides each property the label css could hand down.
+MedUI.tooltipCSS = [[
+QToolTip {
+  border-image: none;
+  background-color: #23232a;
+  color: #f0f0f0;
+  border: 1px solid #8a8a96;
+  border-radius: 0px;
+  padding: 4px;
+}]]
+
+function MedUI.withTooltipCSS(css)
+  css = css or ""
+  if css:find("QToolTip", 1, true) then return css end
+  return "QLabel {" .. css .. "}\n" .. MedUI.tooltipCSS
+end
+
 -- Theme presets keyed by class. Each theme is a single accent hex; the rest of
 -- the palette (gradients, borders, hover states) is derived from it.
 MedUI.themes = {
@@ -1104,7 +1125,7 @@ function MedUI.config(arg)
   if arg == "dock" or arg == "dock on" or arg == "dock off" then return end
 
   -- `medui help` is handled by its dedicated alias.
-  if arg == "help" then return end
+  if arg == "help" or arg == "about" or arg == "packages" then return end
 
   if arg and arg ~= " " then
     local cols = getColumnCount("main")
@@ -1232,6 +1253,8 @@ function MedUI.help()
       {"medui",                     "Display config and options"},
       {"medui help",                "Show this help screen"},
       {"medui options",             "Open/Close the GUI options dialog"},
+      {"medui about",               "About Medievia, with its website and Discord"},
+      {"medui packages",            "Install our other Medievia packages"},
       {"medui hide / medui show",   "Hide or restore the MedUI panels (for MP chars)"},
       {"medui showall",             "Re-open Map/Chat/MP windows you closed via their X"},
       {"medui theme <name|#hex>",   "Set theme (warrior/cleric/mage/thief/#RRGGBB)"},
@@ -1502,6 +1525,13 @@ function MedUI.eventHandler(event, ...)
       stopNamedEventHandler("MedUI", "MedBuffsList")
       stopNamedEventHandler("MedUI", "MedDockDrop")
       stopNamedEventHandler("MedUI", "MedDockPkgUninstall")
+      stopNamedEventHandler("MedUI", "MedInfoPkgInstall")
+      stopNamedEventHandler("MedUI", "MedInfoPkgUninstall")
+      stopNamedEventHandler("MedUI", "MedInfoDownloadError")
+      if MedUI.OptionsDialog then
+        if MedUI.OptionsDialog.isOpen then MedUI.OptionsDialog.close() end
+        if MedUI.OptionsDialog.closeInfo then MedUI.OptionsDialog.closeInfo() end
+      end
       -- Extensions menu / toolbar entries and their sysCommandClicked handler
       if MedUI.Commands and MedUI.Commands.removeAll then MedUI.Commands.removeAll() end
       -- MedUI.Layout owns every map/chat/MultiPlay container (classic ones,
@@ -1574,6 +1604,8 @@ MedUI.configAliases = {
   tempAlias("^medui show$", [[MedUI.showUI()]]),
   tempAlias("^medui showall$", [[MedUI.showAll()]]),
   tempAlias("^medui help$", [[MedUI.help()]]),
+  tempAlias("^medui about$", [[MedUI.OptionsDialog.openInfo("about")]]),
+  tempAlias("^medui packages$", [[MedUI.OptionsDialog.openInfo("packages")]]),
   tempAlias("^medui mux$", [[if MedUI.Mux then MedUI.Mux.status() end]]),
   tempAlias("^medui mux theme$", [[if MedUI.Mux then MedUI.Mux.useTheme() end]]),
   tempAlias("^medui theme (\\S+)$", [[MedUI.setTheme(matches[2])]])

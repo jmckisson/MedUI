@@ -65,10 +65,14 @@ local function layoutSections()
   return placed, math.max(colH[1], colH[2])
 end
 
--- Tall enough for the taller column, with the same margin below as above
+-- The About Medievia / Other Medievia Packages buttons under the columns
+local FOOTER_HEIGHT = 30
+
+-- Tall enough for the taller column and the footer, with the same margin
+-- below as above
 local function dialogHeight()
   local _, h = layoutSections()
-  return ROWS_TOP + h + 14
+  return ROWS_TOP + h + SECTION_GAP + FOOTER_HEIGHT + 14
 end
 
 -- The dialog's size relative to its natural one (the pixel sizes above).
@@ -175,6 +179,14 @@ local function stepperButtonHoverCSS()
   ]]
 end
 
+local function disabledButtonCSS()
+  return [[
+    background-color: rgba(255, 255, 255, 10);
+    border: 1px solid rgba(255, 255, 255, 30);
+    border-radius: 5px;
+  ]]
+end
+
 local function valueDisplayCSS()
   return [[
     background-color: rgba(0, 0, 0, 120);
@@ -247,13 +259,29 @@ local TIPS = {
   customColor = "Type a color as #RRGGBB and press Enter to use it as the Custom theme.",
 }
 
+-- From now on the label's stylesheets, its hover restyles included, carry
+-- the solid tooltip style (MedUI.withTooltipCSS); the tooltip is otherwise
+-- drawn with the label's own translucent background
+local function solidTooltip(label)
+  if label._solidTooltip or not MedUI.withTooltipCSS then return end
+  label._solidTooltip = true
+  local set = label.setStyleSheet
+  label.setStyleSheet = function(self, css)
+    return set(self, MedUI.withTooltipCSS(css or self.stylesheet))
+  end
+  if label.stylesheet then label:setStyleSheet(label.stylesheet) end
+end
+
 -- Puts the tip on every label given: a row and each label on it, since the
 -- label under the mouse is the one whose tip shows
 local function setTip(tip, ...)
   if not tip then return end
   for i = 1, select("#", ...) do
     local l = select(i, ...)
-    if l then pcall(l.setToolTip, l, tip) end
+    if l then
+      solidTooltip(l)
+      pcall(l.setToolTip, l, tip)
+    end
   end
 end
 
@@ -696,8 +724,8 @@ local function buildChannelsRow(parent, y)
       btn:setOnLeave(function()
         btn:setStyleSheet(btn.onState and toggleOnCSS() or toggleOffCSS())
       end)
-      pcall(btn.setToolTip, btn, string.format(field == "tab"
-        and "%s: its own tab (click to toggle)" or "%s: also shown in the All tab (click to toggle)", ch.label))
+      setTip(string.format(field == "tab"
+        and "%s: its own tab (click to toggle)" or "%s: also shown in the All tab (click to toggle)", ch.label), btn)
       row.buttons[ch.key][field] = btn
     end
   end
@@ -742,6 +770,7 @@ end
 
 
 function Dialog.close()
+  Dialog.closeInfo()
   -- Geyser.CommandLine wraps a separately-created command-line widget that
   -- isn't torn down by the parent Label's :delete(). Remove it explicitly.
   local colorRow = Dialog.rows and Dialog.rows.customColor
@@ -842,12 +871,44 @@ end
 
 local function eatClick() end
 
+-- A push button, gray and lighter on hover; a disabled one is dimmed and
+-- does nothing when clicked. Natural (unscaled) position and size.
+local function makeButton(parent, name, x, y, w, h, text, tip, disabled, callback, ...)
+  local b = Geyser.Label:new({
+    name = name,
+    x = px(x), y = px(y),
+    width = px(w), height = px(h),
+  }, parent)
+  b:echo(htmlLabel(text, 10, disabled and "#9a9a9a" or "#ffffff", "center", true))
+  if disabled then
+    b:setStyleSheet(disabledButtonCSS())
+  else
+    setHoverable(b, stepperButtonCSS(), stepperButtonHoverCSS())
+    if callback then b:setClickCallback(callback, ...) end
+  end
+  setTip(tip, b)
+  return b
+end
+
+local function buildFooter(parent, y)
+  local w, gap = 230, 14
+  local x0 = math.floor((DIALOG_WIDTH - (2 * w + gap)) / 2)
+  makeButton(parent, "MedUIOptAboutBtn", x0, y, w, FOOTER_HEIGHT, "About Medievia",
+    "What Medievia is, with links to its website and Discord", false,
+    "MedUI.OptionsDialog.openInfo", "about")
+  makeButton(parent, "MedUIOptPackagesBtn", x0 + w + gap, y, w, FOOTER_HEIGHT, "Other Medievia Packages",
+    "Install our other Medievia packages: MMChat, MedDummyMeter and MedTrade", false,
+    "MedUI.OptionsDialog.openInfo", "packages")
+end
+
 -- pos (optional): where to put the panel's top-left corner; centered otherwise
 function Dialog.open(pos)
   if Dialog.isOpen then
     Dialog.close()
     return
   end
+  -- one opened on its own (`medui about`) would sit under this one
+  Dialog.closeInfo()
 
   local theme = MedUI.getTheme()
 
@@ -909,7 +970,8 @@ function Dialog.open(pos)
     theme = buildThemeRow,
     customColor = buildColorRow,
   }
-  for _, sec in ipairs((layoutSections())) do
+  local placed, colH = layoutSections()
+  for _, sec in ipairs(placed) do
     local box = buildSection(Dialog.panel, sec, theme)
     local y = SECTION_HEAD
     for _, option in ipairs(sec.options) do
@@ -922,14 +984,16 @@ function Dialog.open(pos)
     end
   end
 
-  -- the resize grip, in the margin below the last row
+  buildFooter(Dialog.panel, ROWS_TOP + colH + SECTION_GAP)
+
+  -- the resize grip, in the margin below the footer
   local grip = Geyser.Label:new({
     name = "MedUIOptGrip",
     x = -px(GRIP + 4), y = -px(GRIP + 4),
     width = px(GRIP), height = px(GRIP),
   }, Dialog.panel)
   grip:setStyleSheet(gripCSS(theme))
-  pcall(grip.setToolTip, grip, "Drag to resize")
+  setTip("Drag to resize", grip)
   pcall(grip.setCursor, grip, "ResizeTopLeft")
   grip:setClickCallback("MedUI.OptionsDialog.onGripClick")
   grip:setMoveCallback("MedUI.OptionsDialog.onGripMove")
@@ -938,6 +1002,248 @@ function Dialog.open(pos)
   Dialog.backdrop:show()
   Dialog.isOpen = true
 end
+
+-------------------------------------------------------------------------------
+-- About Medievia / Other Medievia Packages
+--
+-- A smaller panel over the options dialog, or on its own backdrop when it
+-- is opened without it (`medui about`, `medui packages`, the Extensions
+-- menu). Labels don't wrap, so the text is broken into lines by hand.
+-------------------------------------------------------------------------------
+
+-- wide enough for the longest package description line beside its button
+local INFO_W = 640
+local INFO_PAD = 24
+local CARD_H = 64
+local CARD_GAP = 8
+local REPOSITORY = "https://mudlet.github.io/mudlet-package-repository/packages"
+
+Dialog.about = {
+  lines = {
+    "Medievia is a free, text-based fantasy world that has been running",
+    "since 1991, combining one of the deepest games around with a lively",
+    "chat community. Explore player-built areas, sail the seas and the",
+    "depths below them, raise dragons, trade, and join clans, towns and",
+    "bloodlines in a game that is still growing.",
+  },
+  links = {
+    {label = "Website", url = "https://www.medievia.com"},
+    {label = "Discord", url = "https://discord.gg/WanRtHwxsR"},
+  },
+}
+
+-- name: the package name in the Mudlet package repository and getPackages();
+-- installedAs: older names it may be installed under
+Dialog.packages = {
+  {name = "MMChat", installedAs = {"MMCPChat"}, lines = {
+    "Talk to players on other MUD clients over MudMaster Chat (MMCP),",
+    "with a window listing everyone you are connected to.",
+  }},
+  {name = "MedDummyMeter", lines = {
+    "A live damage meter for fights with the target dummies,",
+    "broken down by player, skill and round.",
+  }},
+  {name = "MedTrade", lines = {
+    "Values the goods at a trade post and works out",
+    "the most profitable freight to haul.",
+  }},
+}
+
+Dialog.installing = Dialog.installing or {}
+
+local function packageState(pkg)
+  if Dialog.installing[pkg.name] then return "installing" end
+  local installed = getPackages() or {}
+  for _, p in ipairs(installed) do
+    if p == pkg.name then return "installed" end
+    for _, other in ipairs(pkg.installedAs or {}) do
+      if p == other then return "installed" end
+    end
+  end
+  return "available"
+end
+
+local function findPackage(name)
+  for _, pkg in ipairs(Dialog.packages) do
+    if pkg.name == name then return pkg end
+  end
+end
+
+local function infoHeight(kind)
+  if kind == "packages" then
+    return TITLE_HEIGHT + 14 + #Dialog.packages * (CARD_H + CARD_GAP) - CARD_GAP + 18
+  end
+  return TITLE_HEIGHT + 14 + #Dialog.about.lines * 19 + 12 + FOOTER_HEIGHT + 18
+end
+
+function Dialog.closeInfo()
+  local root = Dialog.infoBackdrop or Dialog.info
+  if root then
+    root:hide()
+    root:delete()
+  end
+  Dialog.info, Dialog.infoBackdrop, Dialog.infoKind = nil, nil, nil
+end
+
+function Dialog.openUrl(url)
+  openUrl(url)
+end
+
+function Dialog.installPackage(name)
+  local pkg = findPackage(name)
+  if not pkg or packageState(pkg) ~= "available" then return end
+  local started
+  if mpkg and mpkg.install and mpkg.packages and mpkg.packages.packages then
+    -- says what it is doing, or that the package is not in the repository
+    started = mpkg.install(name)
+  else
+    cecho(string.format("\n<DeepSkyBlue>MedUI: installing <yellow>%s<DeepSkyBlue> from the Mudlet package repository...\n", name))
+    installPackage(((mpkg and mpkg.repository) or REPOSITORY) .. "/" .. name .. ".mpackage")
+    started = true
+  end
+  if started then Dialog.installing[name] = true end
+  Dialog.refreshInfo()
+end
+
+local function buildAbout(panel)
+  local textH = #Dialog.about.lines * 19
+  local text = Geyser.Label:new({
+    name = "MedUIInfoAboutText",
+    x = px(INFO_PAD), y = px(TITLE_HEIGHT + 14),
+    width = px(INFO_W - INFO_PAD * 2), height = px(textH),
+  }, panel)
+  text:setStyleSheet([[background-color: transparent;]])
+  text:echo(htmlLabel(table.concat(Dialog.about.lines, "<br>"), 10, "#e6e6e6", "left", false))
+
+  local w, gap = 150, 14
+  local n = #Dialog.about.links
+  local x0 = math.floor((INFO_W - (n * w + (n - 1) * gap)) / 2)
+  local y = TITLE_HEIGHT + 14 + textH + 12
+  for i, link in ipairs(Dialog.about.links) do
+    makeButton(panel, "MedUIInfoLink" .. i, x0 + (i - 1) * (w + gap), y, w, FOOTER_HEIGHT,
+      link.label, "Open " .. link.url .. " in your browser", false, "MedUI.OptionsDialog.openUrl", link.url)
+  end
+end
+
+local function buildPackages(panel)
+  local cardW = INFO_W - 36
+  for i, pkg in ipairs(Dialog.packages) do
+    local card = Geyser.Label:new({
+      name = "MedUIInfoPkg_" .. pkg.name,
+      x = px(18), y = px(TITLE_HEIGHT + 14 + (i - 1) * (CARD_H + CARD_GAP)),
+      width = px(cardW), height = px(CARD_H),
+    }, panel)
+    card:setStyleSheet(rowCSS())
+
+    local text = Geyser.Label:new({
+      name = "MedUIInfoPkgText_" .. pkg.name,
+      x = px(12), y = px(6),
+      width = px(cardW - 150), height = px(CARD_H - 12),
+    }, card)
+    text:setStyleSheet([[background-color: transparent; border: none;]])
+    text:echo(htmlLabel("<b>" .. pkg.name .. "</b><br>"
+      .. string.format("<span style=\"font-size: %dpt; color: #bbbbbb;\">%s</span>", pt(9), table.concat(pkg.lines, "<br>")),
+      11, "#ffd9a0", "left", false))
+
+    local state = packageState(pkg)
+    local caption = ({installed = "Installed", installing = "Installing...", available = "Install"})[state]
+    local tip = ({
+      installed = pkg.name .. " is installed",
+      installing = pkg.name .. " is being installed",
+      available = "Install " .. pkg.name .. " from the Mudlet package repository",
+    })[state]
+    makeButton(card, "MedUIInfoPkgBtn_" .. pkg.name, -(110 + 12), math.floor((CARD_H - 28) / 2), 110, 28,
+      caption, tip, state ~= "available", "MedUI.OptionsDialog.installPackage", pkg.name)
+  end
+end
+
+--- Opens the About Medievia ("about") or Other Medievia Packages
+-- ("packages") panel, over the options dialog when that is open
+function Dialog.openInfo(kind)
+  Dialog.closeInfo()
+  kind = kind == "packages" and "packages" or "about"
+  local theme = MedUI.getTheme()
+  local sw, sh = getMainWindowSize()
+
+  local parent
+  if Dialog.isOpen and Dialog.backdrop then
+    parent = Dialog.backdrop
+  else
+    S = openScale(sw, sh)
+    Dialog.infoBackdrop = Geyser.Label:new({
+      name = "MedUIInfoBackdrop",
+      x = 0, y = 0,
+      width = "100%", height = "100%",
+    })
+    Dialog.infoBackdrop:setStyleSheet(backdropCSS())
+    Dialog.infoBackdrop:setClickCallback(eatClick)
+    parent = Dialog.infoBackdrop
+  end
+
+  local w, h = px(INFO_W), px(infoHeight(kind))
+  local cx, cy = sw / 2, sh / 2
+  if Dialog.isOpen and Dialog.panel then
+    cx = Dialog.panel:get_x() + Dialog.panel:get_width() / 2
+    cy = Dialog.panel:get_y() + Dialog.panel:get_height() / 2
+  end
+  local x = math.max(0, math.min(math.floor(cx - w / 2), sw - w))
+  local y = math.max(0, math.min(math.floor(cy - h / 2), sh - h))
+
+  local panel = Geyser.Label:new({
+    name = "MedUIInfoPanel",
+    x = x, y = y,
+    width = w, height = h,
+  }, parent)
+  panel:setStyleSheet(panelCSS(theme))
+  panel:setClickCallback(eatClick)
+
+  local title = Geyser.Label:new({
+    name = "MedUIInfoTitle",
+    x = 0, y = 0,
+    width = "100%", height = px(TITLE_HEIGHT),
+  }, panel)
+  title:setStyleSheet(titleCSS(theme))
+  title:echo(htmlLabel(kind == "packages" and "Other Medievia Packages" or "About Medievia",
+    12, "#ffd9a0", "center", true))
+
+  local closeX = Geyser.Label:new({
+    name = "MedUIInfoCloseX",
+    x = px(-36), y = px(8),
+    width = px(28), height = px(28),
+  }, title)
+  closeX:setStyleSheet(closeXCSS())
+  closeX:echo(htmlLabel("&#10006;", 10, "#ffaaaa", "center", true))
+  closeX:setClickCallback("MedUI.OptionsDialog.closeInfo")
+  closeX:setOnEnter(function() closeX:setStyleSheet(closeXHoverCSS()) end)
+  closeX:setOnLeave(function() closeX:setStyleSheet(closeXCSS()) end)
+
+  if kind == "packages" then buildPackages(panel) else buildAbout(panel) end
+
+  Dialog.info, Dialog.infoKind = panel, kind
+  if Dialog.infoBackdrop then Dialog.infoBackdrop:show() else panel:show() end
+end
+
+function Dialog.refreshInfo()
+  if Dialog.info and Dialog.infoKind then Dialog.openInfo(Dialog.infoKind) end
+end
+
+-- Keeps the Install buttons in step with packages installed or removed by
+-- any means. The uninstall event comes before the package is gone, hence
+-- the short wait.
+function Dialog.onPackageEvent(event, name)
+  if event == "sysInstallPackage" and name then
+    Dialog.installing[name] = nil
+  elseif event == "sysDownloadError" then
+    Dialog.installing = {}
+  end
+  if Dialog.infoKind == "packages" then
+    tempTimer(0.2, function() Dialog.refreshInfo() end)
+  end
+end
+
+registerNamedEventHandler("MedUI", "MedInfoPkgInstall", "sysInstallPackage", "MedUI.OptionsDialog.onPackageEvent")
+registerNamedEventHandler("MedUI", "MedInfoPkgUninstall", "sysUninstallPackage", "MedUI.OptionsDialog.onPackageEvent")
+registerNamedEventHandler("MedUI", "MedInfoDownloadError", "sysDownloadError", "MedUI.OptionsDialog.onPackageEvent")
 
 function Dialog.toggle()
   if Dialog.isOpen then Dialog.close() else Dialog.open() end
