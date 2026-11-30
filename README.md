@@ -4,7 +4,27 @@
 
 MedUI is a Mudlet package for the Medievia MUD that gives you a modern layout: the in-game map, your chat channels, your vitals and buffs, and the stats of your other characters, each in its own window around the main screen.
 
-## What's new in 2.0
+## What's new
+
+### 2.1.0
+
+- **Companion Bar**: icons at the top of the screen that open MedDummyMeter and MedTrade.
+- **Time left on buffs and debuffs**: a bar on each icon and the time in its tooltip.
+- **Click a buff to recast it.**
+- **Debuffs first**, ahead of your buffs.
+- **Effects** when a buff or debuff starts or ends.
+- **New buff and gauge icons**, with debuffs in red.
+- **Buffs shown at login** and on install.
+- **About Medievia and Other Medievia Packages** (`medui about`, `medui packages`).
+
+### 2.0.1
+
+- **Options in sections**, in a two-column options window with tooltips.
+- **Options by name**: `medui gauges`, `medui mapFontSize 12`.
+- **MultiPlay fixes**.
+- **Package icon** in the Package Manager.
+
+### 2.0
 
 - **Docked layout** (Mudlet 5.0+): the map, chat, MultiPlay and gauge windows share one dock on the right that you can resize, rearrange and drag windows out of.
 - **Gauges and buffs in one panel** that fits itself to its space, at the bottom of the screen or in the dock.
@@ -32,7 +52,9 @@ Captures the in-game ASCII map and shows it in its own window, drawn in a custom
 Catches game channels and shows each in its own tab, with an All tab that collects them. Form, Clan, Town and Chat are on to begin with; Say, Telepath and Bloodline are there when you want them. For each channel you choose whether it gets its own tab and whether it shows in All, so All can be "everything except Bloodline" or a channel can live in All only. Set them in the options window, from the chat window's right-click menu (**Channels...**), or with `medui channels` and `medui channel <name> tab|all`. MMCP chat connections get a tab too (see below).
 
 ### Gauges and buffs
-Health, mana, movement and breath gauges, with your active buffs as icons. The panel lays itself out to fit: a row along the bottom, or a column when it is narrow. Drag its top edge to change its height, drag it out to float it, or put it in the dock (`medui gaugedock`). Right-click anywhere on it for its menu.
+Health, mana, movement and breath gauges, with your active buffs and debuffs as icons, debuffs first. The panel lays itself out to fit: a row along the bottom, or a column when it is narrow. Drag its top edge to change its height, drag it out to float it, or put it in the dock (`medui gaugedock`). Right-click anywhere on it for its menu.
+
+Each icon shows the time left as a bar and in its tooltip. Click a buff to recast it.
 
 ### Docked layout (Mudlet 5.0+)
 The map, chat, MultiPlay and gauge windows stack in one dock on the right.
@@ -44,7 +66,7 @@ The map, chat, MultiPlay and gauge windows stack in one dock on the right.
 - `medui dock off` switches to the classic layout, where each window floats on its own, and `medui dock` turns the dock back on.
 
 ### Companion Bar
-A small bar at the top of the screen with an icon for each of our companion packages you have installed, such as MedDummyMeter and MedTrade. Click an icon to open or close that package's window; a dot under it means the window is open. Drag the bar left or right, and click its arrow to collapse it to a small tab. It is only there when a companion package is installed. `medui companions` turns it on or off, and `medui companions reset` puts it back in the middle.
+Icons at the top of the screen for the companion packages you have installed, such as MedDummyMeter and MedTrade. Click one to open or close its window. Drag the bar left or right, or collapse it with its arrow. `medui companions` turns it on or off.
 
 ### MultiPlay
 For playing several characters in separate Mudlet profiles at once. A MultiPlay Stats window shows every character's health, mana, movement, breath, class, level and spells, as text or as gauges (`medui mpgauges`), sortable by clicking a column header. Hide columns from the options window, hide characters with `#+h <name>`, and set the font size with `medui mpFontSize <n>`. Send commands to your other profiles:
@@ -72,4 +94,4 @@ The window frames take a color from your class (`medui autotheme`) or one you pi
 
 ## Options
 
-Type `medui` to see every option and change it, `medui options` (or the MedUI toolbar button) for the options window, and `medui help` for every command.
+Type `medui` to see every option and change it, `medui options` (or the MedUI toolbar button) for the options window, and `medui help` for every command. `medui packages` installs our other Medievia packages.

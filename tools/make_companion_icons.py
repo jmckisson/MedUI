@@ -1,7 +1,8 @@
 """Icons for the Companion Bar, on the buff icons' badge style.
 
-  meter.png  MedDummyMeter: a sword behind three rising damage bars
-  trade.png  MedTrade: a stack of gold coins
+  meter.png   MedDummyMeter: a sword over three rising damage bars
+  trade.png   MedTrade: a stack of gold coins
+  mmchat.png  MMChat: two speech bubbles
 
 Each companion package ships its own icon and hands its path to
 MedUI.CompanionBar.register, so the files are written wherever asked.
@@ -12,7 +13,7 @@ usage (from the repo root, needs Pillow):
 import os
 import sys
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from make_buff_icons import SS, badge  # noqa: E402
@@ -122,17 +123,61 @@ def draw_trade():
     return out.resize((256, 256), Image.LANCZOS)
 
 
+def bubble_mask(x0, y0, x1, y1, tail):
+    """A rounded speech bubble with a tail from its bottom edge; tail is
+    (base left x, base right x, tip x, tip y)."""
+    s = SS
+    m = Image.new("L", (N, N))
+    d = ImageDraw.Draw(m)
+    d.rounded_rectangle([x0 * s, y0 * s, x1 * s, y1 * s], 34 * s, fill=255)
+    bl, br, tx, ty = tail
+    d.polygon([(bl * s, (y1 - 10) * s), (br * s, (y1 - 10) * s), (tx * s, ty * s)], fill=255)
+    return m
+
+
+def draw_chat():
+    """MMChat: two speech bubbles talking to each other, a gold one behind
+    and a blue one in front with three dots."""
+    s = SS
+    out = Image.new("RGBA", (N, N))
+
+    def bubble(mask, top, bottom, y0, y1):
+        edge = Image.new("RGBA", (N, N), (10, 16, 30, 0))
+        edge.putalpha(mask.filter(ImageFilter.MaxFilter(4 * s + 1)))
+        out.alpha_composite(edge)
+        out.alpha_composite(vgrad(mask, top, bottom, y0 * s, y1 * s))
+        # a soft shine across the top
+        shine = Image.new("L", (N, N))
+        sd = ImageDraw.Draw(shine)
+        bb = mask.getbbox()
+        sd.rounded_rectangle([bb[0] + 18 * s, bb[1] + 10 * s, bb[2] - 18 * s, bb[1] + 30 * s], 10 * s, fill=90)
+        sh = Image.new("RGBA", (N, N), (255, 255, 255, 0))
+        sh.putalpha(ImageChops.multiply(shine, mask))
+        out.alpha_composite(sh)
+
+    # the gold bubble, up and to the left, its tail pointing down-left
+    back = bubble_mask(8, 20, 160, 124, (34, 70, 18, 160))
+    bubble(back, (255, 222, 110), (214, 140, 34), 20, 124)
+    # the blue bubble in front, down and to the right, tail down-right
+    front = bubble_mask(84, 98, 248, 210, (196, 232, 244, 248))
+    bubble(front, (120, 200, 255), (34, 110, 210), 98, 210)
+    d = ImageDraw.Draw(out)
+    for cx in (130, 166, 202):
+        d.ellipse([(cx - 12) * s, 142 * s, (cx + 12) * s, 166 * s], fill=(245, 250, 255, 255))
+    return out.resize((256, 256), Image.LANCZOS)
+
+
 def main():
     dst = sys.argv[1]
     preview = sys.argv[2] if len(sys.argv) > 2 else None
     os.makedirs(dst, exist_ok=True)
     made = []
-    for name, art in (("meter.png", draw_meter()), ("trade.png", draw_trade())):
+    for name, art in (("meter.png", draw_meter()), ("trade.png", draw_trade()), ("mmchat.png", draw_chat())):
         path = os.path.join(dst, name)
         badge(art, "buff").save(path, optimize=True)
         made.append(path)
     if preview:
-        sheet = Image.new("RGBA", (2 * 220, 140), (40, 40, 46, 255))
+        sheet = Image.new("RGBA", (len(made) * 220, 140), (40, 40, 46, 255))
         for i, path in enumerate(made):
             im = Image.open(path).convert("RGBA")
             sheet.alpha_composite(im, (i * 220 + 4, 6))

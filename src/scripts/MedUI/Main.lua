@@ -1,5 +1,6 @@
 --[[
   Changelog:
+    2.1.0 - Companion Bar, buff time left and click to recast, new buff icons, About/Packages panels
     2.0.1 - Options grouped into sections (two-column options dialog)
     2.0.0 - Add MultiPlay module, major rework
     1.9.1 - Fix windows resizing when map and chat are hidden
