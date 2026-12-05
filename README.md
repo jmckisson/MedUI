@@ -6,6 +6,12 @@ MedUI is a Mudlet package for the Medievia MUD that gives you a modern layout: t
 
 ## What's new
 
+### 2.2.0
+
+- **Windows side by side in the dock**: put the map next to another window, above your chat. Drag one onto the side of another, or use its right-click menu.
+- **SpellUp**: `spellup` casts the spells on your list that you don't have. Set the list with `spellup add`, `spellup remove` and `spellup show`.
+- **Buff icons sorted by time left**: the ones about to run out are on the right.
+
 ### 2.1.0
 
 - **Companion Bar**: icons at the top of the screen that open MedDummyMeter and MedTrade.
@@ -52,7 +58,7 @@ Captures the in-game ASCII map and shows it in its own window, drawn in a custom
 Catches game channels and shows each in its own tab, with an All tab that collects them. Form, Clan, Town and Chat are on to begin with; Say, Telepath and Bloodline are there when you want them. For each channel you choose whether it gets its own tab and whether it shows in All, so All can be "everything except Bloodline" or a channel can live in All only. Set them in the options window, from the chat window's right-click menu (**Channels...**), or with `medui channels` and `medui channel <name> tab|all`. MMCP chat connections get a tab too (see below).
 
 ### Gauges and buffs
-Health, mana, movement and breath gauges, with your active buffs and debuffs as icons, debuffs first. The panel lays itself out to fit: a row along the bottom, or a column when it is narrow. Drag its top edge to change its height, drag it out to float it, or put it in the dock (`medui gaugedock`). Right-click anywhere on it for its menu.
+Health, mana, movement and breath gauges, with your active buffs and debuffs as icons, debuffs first, each sorted by time left so the ones about to run out are on the right. The panel lays itself out to fit: a row along the bottom, or a column when it is narrow. Drag its top edge to change its height, drag it out to float it, or put it in the dock (`medui gaugedock`). Right-click anywhere on it for its menu.
 
 Each icon shows the time left as a bar and in its tooltip. Click a buff to recast it.
 
@@ -88,6 +94,7 @@ The window frames take a color from your class (`medui autotheme`) or one you pi
 
 ### Also included
 - `/<N> <cmd>` repeats a command N times, with `#` replaced by the count.
+- `spellup` casts the spells on your list that you don't have, one after another. Add them with `spellup add <spell>[, <spell>...]` (short forms like `detect i` work), and see or change the list with `spellup show` and `spellup remove <spell or #>`. `spellup stop` stops it.
 - Numpad movement keys, including ethereal movement with Ctrl.
 - `medui hide` / `medui show` hides or restores all of MedUI, for characters you don't need it on, and `medui showall` re-opens windows you closed.
 - Works with Muxlet: MedUI's windows can live in Muxlet panes (`medui mux`).

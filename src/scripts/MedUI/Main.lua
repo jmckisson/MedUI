@@ -1,5 +1,6 @@
 --[[
   Changelog:
+    2.2.0 - Dock rows: windows side by side in the dock; spellup; buff icons sorted by time left
     2.1.0 - Companion Bar, buff time left and click to recast, new buff icons, About/Packages panels
     2.0.1 - Options grouped into sections (two-column options dialog)
     2.0.0 - Add MultiPlay module, major rework
@@ -1093,6 +1094,8 @@ function MedUI.updateAfflictionAdd()
     if G and G.setTicks then
       G.setTicks(v, added.ticks)
       G.refreshTimeLeft()
+      -- with its time back it sorts further left
+      if G.reorderBuffs then G.reorderBuffs() end
     end
     return
   end
@@ -1382,6 +1385,7 @@ function MedUI.help()
     {"General", {
       {"/<N> <cmd>",                "Repeat <cmd> N times ('#' is replaced with the index)"},
     }},
+    {"SpellUp", MedUI.SpellUp and MedUI.SpellUp.helpRows or {}},
     {"MedChat (MMCP)", {
       {"chatList",                  "List chat connections"},
       {"chatCall <host>[:<port>]",  "Call a chat host (default port 4050)"},
@@ -1525,6 +1529,8 @@ function MedUI.loadOptions()
   if MedUI.options.mpSortByPercent == nil then MedUI.options.mpSortByPercent = false end
   if MedUI.options.mapAutoFit == nil then MedUI.options.mapAutoFit = true end
   if MedUI.options.companionBar == nil then MedUI.options.companionBar = true end
+  -- the spells `spellup` casts, in order (SpellUp.lua)
+  if type(MedUI.options.spellup) ~= "table" then MedUI.options.spellup = {} end
   if MedUI.options.mpFontSize == nil then
     -- 13 as it always was, but 10 where the Mudlet window is short (a laptop,
     -- or a big screen at high scaling: the size is in scaled pixels)

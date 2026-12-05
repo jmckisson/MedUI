@@ -1,0 +1,1 @@
+MedUI.SpellUp.command(matches[2])

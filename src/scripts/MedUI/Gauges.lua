@@ -813,9 +813,34 @@ function G.setVital(key, current, max)
   w.number:echo(numberText(key))
 end
 
--- The icons to show, debuffs first, each group in buff-table order, and how
--- many of them are debuffs. An icon fading out after its buff was lost
--- (v.fading) keeps its place until the fade ends.
+-- Where an icon sorts: the second its affect wears off, or math.huge for
+-- one that doesn't run out or whose time left isn't known. An icon fading
+-- out after its buff was lost (v.fading) keeps the place it had.
+local function sortKey(v)
+  if v.fading then return v._sortKey or 0 end
+  local ends = G.buffExpiry and G.buffExpiry(v)
+  -- whole seconds, so affects that end on the same tick tie
+  v._sortKey = ends and floor(ends) or math.huge
+  return v._sortKey
+end
+
+-- Most time left first, so the ones running out end up on the right;
+-- ties keep buff-table order
+local function byTimeLeft(a, b)
+  local ka, kb = a._key, b._key
+  if ka ~= kb then return ka > kb end
+  return (a.v.order or 0) < (b.v.order or 0)
+end
+
+local function sortByTimeLeft(group)
+  local keyed = {}
+  for i, v in ipairs(group) do keyed[i] = {v = v, _key = sortKey(v)} end
+  table.sort(keyed, byTimeLeft)
+  for i, k in ipairs(keyed) do group[i] = k.v end
+end
+
+-- The icons to show, debuffs first, each group by time left, and how many
+-- of them are debuffs
 local function activeBuffs()
   local debuffs, buffs = {}, {}
   local sorted = MedBuffsNBars.sortedBuffTable or (MedUI.sortedBuffsTable and MedUI.sortedBuffsTable()) or {}
@@ -825,6 +850,8 @@ local function activeBuffs()
       group[#group + 1] = v
     end
   end
+  sortByTimeLeft(debuffs)
+  sortByTimeLeft(buffs)
   local nDebuffs = #debuffs
   for _, v in ipairs(buffs) do debuffs[#debuffs + 1] = v end
   return debuffs, nDebuffs
@@ -869,6 +896,7 @@ end
 -- show() is safe while the panel is hidden: Geyser only clears the flag then.
 -- Each placed icon remembers its slot for the gain/loss effects.
 local function placeBuffs(lay, buffs)
+  G._placedOrder = buffs
   for i, v in ipairs(buffs) do
     local p = lay.buffs[i]
     if p then
@@ -914,6 +942,22 @@ function G.placeBuffs()
   if W <= 0 or H <= 0 then return end
   local buffs, nDebuffs = activeBuffs()
   placeBuffs(G.computeLayout(W, H, #buffs, nil, nDebuffs), buffs)
+end
+
+--- Lays the icons out again if their order by time left has changed (a
+-- buff recast, or the game's tick learned). Waits while an icon is in a
+-- gain or loss effect, which is drawn over the place the icon had.
+function G.reorderBuffs()
+  local placed = G._placedOrder
+  if not (placed and G.panel and MedUI.options and MedUI.options.enableGauges) then return end
+  if MedUI.options.uiHidden then return end
+  local buffs = activeBuffs()
+  local same = #buffs == #placed
+  for i, v in ipairs(buffs) do
+    if v.fx or v.fading then return end
+    if placed[i] ~= v then same = false end
+  end
+  if not same then G.placeBuffs() end
 end
 
 ---------------------------------------------------------------------------------
@@ -1116,6 +1160,7 @@ local function expiry(v)
   end
   return v.ticksAt + v.ticks * len + len / 2, false
 end
+G.buffExpiry = expiry
 
 -- Seconds left (never below 0), whether exact, and whether the affect is
 -- well past its time (counting stopped: a social zone, a donation token)
@@ -1274,7 +1319,11 @@ end
 
 function G.startTimeLeft()
   if not G._leftTimer then
-    G._leftTimer = tempTimer(1, function() MedUI.Gauges.refreshTimeLeft() end, true)
+    G._leftTimer = tempTimer(1, function()
+      MedUI.Gauges.refreshTimeLeft()
+      -- (placing them again refreshes the bars too, which is harmless)
+      MedUI.Gauges.reorderBuffs()
+    end, true)
   end
 end
 

@@ -10,5 +10,12 @@
               "isActive": "yes",
               "regex": "^/(\\d+) (.*)",
               "isFolder": "no"
+       },
+       {
+              "name": "SpellUp",
+              "isActive": "yes",
+              "regex": "^spellup(?:\\s+(.*))?$",
+              "script": "",
+              "isFolder": "no"
        }
 ]
