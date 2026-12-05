@@ -70,30 +70,9 @@
               "isFolder": "no"
        },
        {
-              "name": "StartServer",
-              "isActive": "yes",
-              "regex": "^startServer( \\d+)?",
-              "script": "",
-              "isFolder": "no"
-       },
-       {
-              "name": "StopServer",
-              "isActive": "yes",
-              "regex": "^stopServer",
-              "script": "",
-              "isFolder": "no"
-       },
-       {
               "name": "ChatIgnore",
               "isActive": "yes",
               "regex": "^chatIgnore (.*)",
-              "script": "",
-              "isFolder": "no"
-       },
-       {
-              "name": "Peek",
-              "isActive": "yes",
-              "regex": "^chatPeek (.*)",
               "script": "",
               "isFolder": "no"
        },

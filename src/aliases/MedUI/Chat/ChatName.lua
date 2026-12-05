@@ -1,8 +1,4 @@
-if mudlet.supports.mmcp then
-  mmcp.chatName(matches[2])
-else
-  chatName(matches[2])
-end
+MedChat.command("chatName", "chatName", "chatName", matches[2])
 
 -- For CombatReps script, needs refactor
 if CR then

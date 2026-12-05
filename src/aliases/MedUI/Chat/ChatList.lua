@@ -1,5 +1,1 @@
-if mudlet.supports.mmcp then
-    mmcp.showList()
-else
-    chatList()
-end
+MedChat.command("chatList", "displayClientList", "chatList")

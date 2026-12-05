@@ -41,6 +41,30 @@ MedChat.catalog = {
     available = function() return (mudlet.supports and mudlet.supports.mmcp) or chatCall ~= nil end},
 }
 
+--- Runs a MudMaster chat command for one of the Chat aliases: with
+-- Mudlet's own MMCP (mmcp.<mmcpName>) where this Mudlet has it, otherwise
+-- with the chat functions older Mudlets have (the global <fallbackName>).
+-- A command the chat in use doesn't have is reported instead of raising an
+-- error. label is the alias's command, for that message.
+function MedChat.command(label, mmcpName, fallbackName, ...)
+  local builtIn = mudlet and mudlet.supports and mudlet.supports.mmcp
+  local fn
+  if builtIn then
+    fn = type(mmcp) == "table" and mmcp[mmcpName] or nil
+  else
+    fn = _G[fallbackName]
+  end
+  if type(fn) ~= "function" then
+    if builtIn then
+      cecho(string.format("\n<DeepSkyBlue>MedUI: <yellow>%s<DeepSkyBlue> isn't in this Mudlet's MudMaster chat (MMCP) yet.\n", label))
+    else
+      cecho(string.format("\n<DeepSkyBlue>MedUI: <yellow>%s<DeepSkyBlue> needs MudMaster chat, which this Mudlet doesn't have.\n", label))
+    end
+    return
+  end
+  return fn(...)
+end
+
 local byKey = {}
 for _, ch in ipairs(MedChat.catalog) do byKey[ch.key] = ch end
 
