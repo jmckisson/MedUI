@@ -308,11 +308,75 @@ end
 -- The chat window
 ---------------------------------------------------------------------------------
 
+-- Folder tabs: the selected tab is black like the chat text and opens into it
+-- (EMCO puts the consoles right under the tab row), with a class-color
+-- outline; the others sit 3px lower in dark gray. The tab text color comes
+-- from EMCO's echo, so hover can only change the background.
+local TAB_TEXT_ACTIVE   = "white"
+local TAB_TEXT_INACTIVE = "#9a9aa8"
+local TAB_STRIP_COLOR   = "#0e0e12"
+
+local function tabTextInactive()
+  return TAB_TEXT_INACTIVE
+end
+
+local function tabStripColor()
+  return TAB_STRIP_COLOR
+end
+
+local function consoleColor()
+  return "black"
+end
+
+local function activeTabCSS()
+  return string.format([[
+    QLabel { background-color: #000000; border: 1px solid %s; border-bottom: none;
+             border-top-left-radius: 6px; border-top-right-radius: 6px;
+             margin: 0px 1px 0px 1px; font-weight: bold; }]], MedUI.getTheme().accent)
+end
+
+local function inactiveTabCSS()
+  return [[
+    QLabel { background-color: #1e1e24; border: 1px solid #3a3a44; border-bottom: none;
+             border-top-left-radius: 6px; border-top-right-radius: 6px;
+             margin: 3px 1px 0px 1px; }
+    QLabel:hover { background-color: #2a2a32; }]]
+end
+
+--- Re-applies the tab styles: after a theme change, and to an EMCO kept from
+-- before a script reload (it was built with the options of that time).
+function MedChat.restyleTabs()
+  local emco = MedChat.EMCOConsole
+  if not emco then return end
+  emco.activeTabFGColor = TAB_TEXT_ACTIVE
+  emco.inactiveTabFGColor = tabTextInactive()
+  emco.activeTabCSS = activeTabCSS()
+  emco.inactiveTabCSS = inactiveTabCSS()
+  emco:setTabBoxColor(tabStripColor())
+  emco:adjustTabBackgrounds()
+  -- the consoles, and the gap around them
+  if emco.consoleColor ~= consoleColor() then
+    emco:setConsoleColor(consoleColor())
+    -- text echoed from now on takes the new background (lines already there
+    -- keep the one they were written with)
+    for _, name in ipairs(emco.consoles) do
+      local mc = emco.mc and emco.mc[name]
+      if mc then pcall(resetFormat, mc.name) end
+    end
+  end
+  pcall(emco.setConsoleContainerColor, emco, consoleColor())
+  -- not emco:adjustTabNames(), which reads a misspelled field for the active color
+  for _, name in ipairs(emco.consoles) do
+    local tab = emco.tabs[name]
+    if tab then
+      tab:echo(name, name == emco.currentTab and TAB_TEXT_ACTIVE or tabTextInactive())
+    end
+  end
+end
+
 local function medieviaTabbedChat_InitMedChat()
 
   local EMCO = require("MedUI.emco")
-  local stylesheet = [[background-color: rgb(0,255,255,255); border-width: 1px; border-style: solid; border-color: gold; border-radius: 10px;]]
-  local istylesheet = [[background-color: rgb(60,0,0,255); border-width: 1px; border-style: solid; border-color: gold; border-radius: 10px;]]
 
   if MedChat.AdjCont and MedChat.AdjCont:get_width() == 0 then
     --cecho("\n<yellow>Found existing MedChat.AdjCont with 0 width, setting to nil and reinitializing...\n")
@@ -370,15 +434,21 @@ local function medieviaTabbedChat_InitMedChat()
     allTab = true,
     allTabName = "All",
     gap = 2,
-    consoleColor = "black",
+    consoleColor = consoleColor(),
     consoles = consoles,
-    activeTabCSS = stylesheet,
+    activeTabCSS = activeTabCSS(),
+    inactiveTabCSS = inactiveTabCSS(),
+    activeTabFGColor = TAB_TEXT_ACTIVE,
+    inactiveTabFGColor = tabTextInactive(),
+    tabBoxColor = tabStripColor(),
     fontSize=tonumber(MedUI.options.chatFontSize) or 8,
-    inactiveTabCSS = istylesheet,
   }, MedChat.AdjCont)
 
   -- Disable file logging on all tabs
   MedChat.EMCOConsole:disableAllLogging()
+
+  -- an EMCO kept from before a script reload still has its old tab styles
+  MedChat.restyleTabs()
 
   -- tabs (for an EMCO kept from before a script reload), All filter, triggers
   MedChat.apply()

@@ -522,6 +522,7 @@ function MedUI.applyThemeToAllAdjContainers(force)
   end
   if MedUI.Mux and MedUI.Mux.syncTheme then MedUI.Mux.syncTheme() end
   if MedUI.CompanionBar and MedUI.CompanionBar.restyle then MedUI.CompanionBar.restyle() end
+  if MedChat and MedChat.restyleTabs then MedChat.restyleTabs() end
 end
 
 --- Says which layout is on, so a toggle never leaves people guessing.
