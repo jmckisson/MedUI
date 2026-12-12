@@ -1437,7 +1437,9 @@ function MedUI.setMudletOptions()
 
     setFont("main", "Medievia Mudlet Sans Mono")
 
-    setServerEncoding("MEDIEVIA")
+    -- No setServerEncoding here: this runs after login and on every option
+    -- change, and would undo the UTF-8 the server agreed on with CHARSET.
+    -- The connection starts on MEDIEVIA in the sysConnectionEvent handler.
     setConfig("controlCharacterHandling", "oem")
 
     MedUI.updateRightBorder()
@@ -1614,7 +1616,16 @@ function MedUI.eventHandler(event, ...)
       local _, _, connected = getConnectionInfo()
       if connected then MedUI.requestAfflictions(true) end
 
+      -- Installed mid-session, so sysConnectionEvent already went by: use
+      -- MEDIEVIA unless the server already switched us to UTF-8 (CHARSET)
+      if getServerEncoding() ~= "UTF-8" then setServerEncoding("MEDIEVIA") end
+
     elseif event == "sysConnectionEvent" then
+      -- Start each connection on MEDIEVIA. Mudlet raises this before it
+      -- reads anything from the game, so a server that does CHARSET can
+      -- still ask for UTF-8 right after, and Mudlet switches to it
+      setServerEncoding("MEDIEVIA")
+
       -- a new login: ask for the whole buff list once Char.Info arrives,
       -- and learn the game's tick again (it may have rebooted)
       MedUI._affRequested = false
