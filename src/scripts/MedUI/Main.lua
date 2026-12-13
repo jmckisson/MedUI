@@ -639,6 +639,12 @@ MedUI.optionsList = {
     tooltip = "When the MultiPlay Stats window is sorted by HP or Mana, sort by percent of maximum. Off: by the raw number.",
     onChange = function() if MPWindow and MPWindow.Update then MPWindow.Update() end end,
     helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui sortpct<white>' to toggle (off = sort by raw value)"},
+  -- offline: the character's profile disconnected, closed or turned MultiPlay
+  -- off (MultiPlay.markOffline)
+  {key = "mpHideOffline",    label = "Hide Offline Players",   type = "toggle", section = "multiplay", cmd = "hideOffline",
+    tooltip = "Leave characters whose profile has disconnected, closed or turned MultiPlay off out of the MultiPlay Stats window. Off: they stay, grayed out.",
+    onChange = function() if MPWindow and MPWindow.Update then MPWindow.Update() end end,
+    helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui hideoffline<white>' to toggle"},
   -- the text view's font size; gauge mode scales by it too (MPWindow.lua)
   {key = "mpFontSize",       label = "MultiPlay Font Size",    type = "value", min = 6, max = 24, section = "multiplay", cmd = "mpFontSize",
     tooltip = "The MultiPlay Stats window's font size (6-24). Gauge mode scales with it.",
@@ -1527,6 +1533,7 @@ function MedUI.loadOptions()
   if MedUI.options.uiHidden == nil then MedUI.options.uiHidden = false end
   if MedUI.options.mpSortDir == nil then MedUI.options.mpSortDir = "asc" end
   if MedUI.options.mpSortByPercent == nil then MedUI.options.mpSortByPercent = false end
+  if MedUI.options.mpHideOffline == nil then MedUI.options.mpHideOffline = false end
   if MedUI.options.mapAutoFit == nil then MedUI.options.mapAutoFit = true end
   if MedUI.options.companionBar == nil then MedUI.options.companionBar = true end
   -- the spells `spellup` casts, in order (SpellUp.lua)

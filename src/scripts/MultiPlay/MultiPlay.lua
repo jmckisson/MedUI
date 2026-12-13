@@ -67,6 +67,13 @@ local function multiPlayOn()
     return MedUI and MedUI.options and MedUI.options.enableMultiPlay or false
 end
 
+-- Logged in. A profile that isn't must not broadcast its stats: gmcp still
+-- holds them from before, and they would show it online to the others.
+local function connected()
+    local _, _, isConnected = getConnectionInfo()
+    return isConnected and true or false
+end
+
 local function runReceivedCommand(message)
     MultiPlay._handlingBroadcast = true
     local ok, err = pcall(expandAlias, message)
@@ -321,6 +328,7 @@ function MultiPlay.applyBuffFlagsToPlayer(player, sanc, ice, fire)
 end
 
 function MultiPlay.sendMyBuffs()
+    if not connected() then return end
     local name = MultiPlay.myPlayerName
     if gmcp and gmcp.Char and gmcp.Char.Info and gmcp.Char.Info.name then
         name = gmcp.Char.Info.name
@@ -335,6 +343,17 @@ function MultiPlay.sendMyBuffs()
     raiseGlobalEvent("MPBuffResponse", name, buffs.sanc, buffs.ice, buffs.fire)
 end
 
+-- Tells the other profiles this character has gone offline (disconnected,
+-- closed its profile or turned MultiPlay off), so they gray out or hide its
+-- row. Forgets what was sent last, so the next sendMyInfo goes out even if
+-- nothing changed: that broadcast is what tells them it is back.
+function MultiPlay.sendOffline()
+    MultiPlay.lastSent = nil
+    local name = MultiPlay.myPlayerName
+    if not name or name == "" or name == "<Unknown>" then return end
+    raiseGlobalEvent("MPOffline", name)
+end
+
 function MultiPlay.updateStoredPlayerBuffs(name, sanc, ice, fire)
     local key = getPlayerKey(name)
     if key == "" then return false end
@@ -343,6 +362,8 @@ function MultiPlay.updateStoredPlayerBuffs(name, sanc, ice, fire)
     for _, player in ipairs(MultiPlay.myForm) do
         if getPlayerKey(player.name) == key then
             MultiPlay.applyBuffFlagsToPlayer(player, sanc, ice, fire)
+            -- anything from them means they are online again
+            player.offline = nil
             found = true
             break
         end
@@ -357,6 +378,23 @@ function MultiPlay.updateStoredPlayerBuffs(name, sanc, ice, fire)
     end
 
     return found
+end
+
+-- An MPOffline from another profile: mark that player's row offline, keeping
+-- its last stats. Their next MPInfoResponse replaces the row, which clears
+-- it. Returns true if a row changed.
+function MultiPlay.markOffline(name)
+    local key = getPlayerKey(name)
+    if key == "" then return false end
+    MultiPlay.pendingBuffs[key] = nil
+    for _, player in ipairs(MultiPlay.myForm) do
+        if getPlayerKey(player.name) == key then
+            if player.offline then return false end
+            player.offline = true
+            return true
+        end
+    end
+    return false
 end
 
 -- Full MPInfoResponse messages are primarily for vitals. Buff state can change
@@ -447,6 +485,8 @@ end
 
 function MultiPlay.sendMyInfo()
     MultiPlay.withGmcp(function()
+        -- checked here, as withGmcp may run this half a second later
+        if not connected() then return end
         local info = MultiPlay.getSelfInfo()
         if not info or not info.hp then
             return
@@ -497,6 +537,12 @@ function MultiPlay.enableModule()
     tempTimer(3, function()
         sendGMCP("Char.Vitals.Get")
         MultiPlay.requestInfo()
+        -- Tell the others we're back now rather than on the next vitals
+        -- change: they have this character offline since MultiPlay was
+        -- turned off, and the server doesn't always answer Char.Vitals.Get
+        MultiPlay.lastSent = nil
+        MultiPlay.sendMyInfo()
+        MultiPlay.sendMyBuffs()
     end)
 end
 
@@ -504,6 +550,8 @@ end
 function MultiPlay.disableModule()
     disableAlias("MultiPlay")
     disableTrigger("MultiPlay")
+    -- this profile stops broadcasting, so to the others it is offline
+    MultiPlay.sendOffline()
     -- Auto-hide so re-enabling the module restores visibility without
     -- requiring `medui showall`. The user's X-close hidden flag is preserved.
     MPWindow.window:hide(true)
@@ -594,11 +642,25 @@ function MultiPlay.eventHandler(event, ...)
     elseif event == "MPRequestInfo" then
         --echo("got MPRequestInfo\n")
         if MedUI and MedUI.options.enableMultiPlay then
-            -- Force a fresh broadcast: a profile only asks when it has no
-            -- record of us, so dedup against lastSent must not suppress this.
-            MultiPlay.lastSent = nil
-            MultiPlay.sendMyInfo()
-            MultiPlay.sendMyBuffs()
+            if not connected() then
+                -- open but not logged in: what gmcp still holds is from
+                -- before, so answer that we're offline instead
+                MultiPlay.sendOffline()
+            else
+                -- Force a fresh broadcast: a profile only asks when it has no
+                -- record of us, so dedup against lastSent must not suppress this.
+                MultiPlay.lastSent = nil
+                MultiPlay.sendMyInfo()
+                MultiPlay.sendMyBuffs()
+            end
+        end
+
+    elseif event == "sysDisconnectionEvent" or event == "sysExitEvent" then
+        MultiPlay.sendOffline()
+
+    elseif event == "MPOffline" then
+        if MultiPlay.markOffline(arg[1]) then
+            raiseEvent("MultiPlayConsoleUpdate")
         end
 
     elseif event == "MPBuffResponse" then
@@ -649,9 +711,13 @@ function MultiPlay.eventHandler(event, ...)
         -- (pre-Char.Info) is replaced by the proper-case row instead of
         -- producing a duplicate.
         local incomingKey = playerInfo.name and playerInfo.name:lower() or ""
+        -- The new row has no offline flag, so a player marked offline is
+        -- online again. An offline row's shields are stale: don't carry them.
         for id, player in ipairs(MultiPlay.myForm) do
             if player.name and player.name:lower() == incomingKey then
-                MultiPlay.preserveExistingBuffFlags(playerInfo, player)
+                if not player.offline then
+                    MultiPlay.preserveExistingBuffFlags(playerInfo, player)
+                end
                 MultiPlay.myForm[id] = playerInfo
                 found = true
                 break
@@ -709,6 +775,9 @@ MultiPlay.handlerEvents = {
     "MPRequestInfo",
     "MPInfoResponse",
     "MPBuffResponse",
+    "MPOffline",
+    "sysDisconnectionEvent",
+    "sysExitEvent",
     "gmcp.Char.Vitals",
     "gmcp.Char.Info",
     "gmcp.Char.Afflictions.Add",

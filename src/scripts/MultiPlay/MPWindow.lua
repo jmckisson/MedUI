@@ -115,6 +115,19 @@ local gaugeBands = {
     {sheet = buildGaugeSheet("#ff0000", "#ff6666"), textColor = "white"},
 }
 
+-- An offline row (MultiPlay.markOffline) is drawn in gray, with its last
+-- stats: gauges in band 0, text in OFFLINE_TEXT (OFFLINE_CECHO in the text
+-- view), and no shields, which would be stale
+gaugeBands[0] = {sheet = buildGaugeSheet("#555555", "#777777"), textColor = "#cccccc"}
+local OFFLINE_TEXT = "#808080"
+-- cecho takes only color_table names: DimGray is 105,105,105
+local OFFLINE_CECHO = "<DimGray>"
+
+-- a label's color, or gray for an offline player
+local function tint(player, color)
+    return player.offline and OFFLINE_TEXT or color
+end
+
 local function getGaugeBand(current, max)
     local pct = 100
     if max > 0 then
@@ -124,6 +137,12 @@ local function getGaugeBand(current, max)
     elseif pct > 75 then return 2
     elseif pct > 25 then return 3
     else return 4 end
+end
+
+-- a gauge's band for this player: gray (0) when offline
+local function playerBand(player, current, max)
+    if player.offline then return 0 end
+    return getGaugeBand(current, max)
 end
 
 -- Mirrors the four gauge bands for plain-text labels on dark cells:
@@ -701,6 +720,7 @@ end
 -- Compact "SIF" string of just the active letters, used as the dedup key
 -- for updatePlayerFrame so we only re-echo when the visible state changes.
 local function buffTextState(player)
+    if player.offline then return "" end
     local s = activeBuffFlagValue(player.sanc) and "S" or ""
     local i = activeBuffFlagValue(player.ice) and "I" or ""
     local f = activeBuffFlagValue(player.fire) and "F" or ""
@@ -710,6 +730,7 @@ end
 -- HTML for the gauge view's SIF label. <span> with inline color keeps the
 -- letters colored without needing a Geyser color arg per element.
 local function buffGaugeHtml(player)
+    if player.offline then return "" end
     local parts = {}
     if activeBuffFlagValue(player.sanc) then table.insert(parts, "<span style='color:white;'>S</span>") end
     if activeBuffFlagValue(player.ice) then table.insert(parts, "<span style='color:cyan;'>I</span>") end
@@ -718,6 +739,7 @@ local function buffGaugeHtml(player)
 end
 
 local function buffConsoleText(player)
+    if player.offline then return "" end
     local parts = {}
     if activeBuffFlagValue(player.sanc) then table.insert(parts, "<white>S") end
     if activeBuffFlagValue(player.ice) then table.insert(parts, "<cyan>I") end
@@ -741,7 +763,7 @@ local function buildColumnCell(col, row, frameName, player, frameIndex)
     if col.cellKind == "name" then
         local label = Geyser.Label:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         label:setStyleSheet(col.style)
-        label:echo(player.name, "white", "l")
+        label:echo(player.name, tint(player, "white"), "l")
         label:setFontSize(sfont(10))
         return label, {shownName = player.name}
 
@@ -749,7 +771,7 @@ local function buildColumnCell(col, row, frameName, player, frameIndex)
         local gauge = Geyser.Gauge:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         gauge.back:setStyleSheet(backStyleSheet)
         gauge:setFontSize(sfont(8)) -- Geyser's default label size, scaled
-        local band = getGaugeBand(player.hp, player.maxHp)
+        local band = playerBand(player, player.hp, player.maxHp)
         local info = gaugeBands[band]
         gauge.front:setStyleSheet(info.sheet)
         gauge:setValue(player.hp, player.maxHp,
@@ -758,6 +780,7 @@ local function buildColumnCell(col, row, frameName, player, frameIndex)
             local frame = MPWindow.gaugeFrames[frameIndex]
             if not frame or not frame.player then return end
             local p = frame.player
+            if p.offline then return end
             local missingHp = p.maxHp - p.hp
             if missingHp > 0 then
                 MPWindow.requestHeal(p.name, missingHp)
@@ -769,7 +792,7 @@ local function buildColumnCell(col, row, frameName, player, frameIndex)
         local gauge = Geyser.Gauge:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         gauge.back:setStyleSheet(backStyleSheet)
         gauge:setFontSize(sfont(8)) -- Geyser's default label size, scaled
-        local band = getGaugeBand(player.mana, player.maxMana)
+        local band = playerBand(player, player.mana, player.maxMana)
         local info = gaugeBands[band]
         gauge.front:setStyleSheet(info.sheet)
         gauge:setValue(player.mana, player.maxMana,
@@ -779,14 +802,14 @@ local function buildColumnCell(col, row, frameName, player, frameIndex)
     elseif col.cellKind == "mvLabel" then
         local label = Geyser.Label:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         label:setStyleSheet(col.style)
-        label:echo(tostring(player.mv), getBandLabelColor(player.mv, player.maxMv), "c")
+        label:echo(tostring(player.mv), tint(player, getBandLabelColor(player.mv, player.maxMv)), "c")
         label:setFontSize(sfont(9))
         return label, {shownMv = player.mv, shownMaxMv = player.maxMv}
 
     elseif col.cellKind == "brLabel" then
         local label = Geyser.Label:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         label:setStyleSheet(col.style)
-        label:echo(tostring(player.br), getBandLabelColor(player.br, 100), "c")
+        label:echo(tostring(player.br), tint(player, getBandLabelColor(player.br, 100)), "c")
         label:setFontSize(sfont(9))
         return label, {shownBr = player.br}
 
@@ -800,14 +823,14 @@ local function buildColumnCell(col, row, frameName, player, frameIndex)
     elseif col.cellKind == "classLabel" then
         local label = Geyser.Label:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         label:setStyleSheet(col.style)
-        label:echo(tostring(player.class), "cyan", "c")
+        label:echo(tostring(player.class), tint(player, "cyan"), "c")
         label:setFontSize(sfont(9))
         return label, {shownClass = player.class}
 
     elseif col.cellKind == "levelLabel" then
         local label = Geyser.Label:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         label:setStyleSheet(col.style)
-        label:echo(tostring(player.level), "yellow", "c")
+        label:echo(tostring(player.level), tint(player, "yellow"), "c")
         label:setFontSize(sfont(9))
         return label, {shownLevel = player.level}
 
@@ -815,7 +838,7 @@ local function buildColumnCell(col, row, frameName, player, frameIndex)
         local label = Geyser.Label:new({name = cellName, h_policy = policy, width = width, height = "100%"}, row)
         label:setStyleSheet(col.style)
         local groupName = MPWindow.getPlayerGroup(player.name)
-        label:echo(groupName, "orange", "c")
+        label:echo(groupName, tint(player, "orange"), "c")
         label:setFontSize(sfont(9))
         return label, {shownGroup = groupName}
     end
@@ -847,6 +870,7 @@ function MPWindow.buildPlayerFrame(index, player)
         player = player,
         playerName = player.name,
         menuVersion = MPWindow.groupVersion,
+        offline = player.offline or false,
     }
 
     for _, col in ipairs(MPWindow.columnDefs) do
@@ -883,15 +907,25 @@ function MPWindow.updatePlayerFrame(index, player)
     -- up-to-date vitals without rescanning the display list.
     frame.player = player
 
+    -- Going offline or back, or a player of the other kind now in this row:
+    -- every cell changes color, so forget what each one shows
+    local offline = player.offline or false
+    if frame.offline ~= offline then
+        frame.shownName, frame.shownClass, frame.shownLevel, frame.shownGroup = nil, nil, nil, nil
+        frame.shownHp, frame.shownMana, frame.shownMv, frame.shownBr, frame.shownBuffs = nil, nil, nil, nil, nil
+        frame.hpBand, frame.manaBand = nil, nil
+        frame.offline = offline
+    end
+
     local cells = frame.cells
 
     if cells.name and frame.shownName ~= player.name then
-        cells.name:echo(player.name, "white", "l")
+        cells.name:echo(player.name, tint(player, "white"), "l")
         frame.shownName = player.name
     end
 
     if cells.hp and (frame.shownHp ~= player.hp or frame.shownMaxHp ~= player.maxHp) then
-        local hpBand = getGaugeBand(player.hp, player.maxHp)
+        local hpBand = playerBand(player, player.hp, player.maxHp)
         local hpInfo = gaugeBands[hpBand]
         if frame.hpBand ~= hpBand then
             cells.hp.front:setStyleSheet(hpInfo.sheet)
@@ -903,7 +937,7 @@ function MPWindow.updatePlayerFrame(index, player)
     end
 
     if cells.mana and (frame.shownMana ~= player.mana or frame.shownMaxMana ~= player.maxMana) then
-        local manaBand = getGaugeBand(player.mana, player.maxMana)
+        local manaBand = playerBand(player, player.mana, player.maxMana)
         local manaInfo = gaugeBands[manaBand]
         if frame.manaBand ~= manaBand then
             cells.mana.front:setStyleSheet(manaInfo.sheet)
@@ -915,13 +949,13 @@ function MPWindow.updatePlayerFrame(index, player)
     end
 
     if cells.mv and (frame.shownMv ~= player.mv or frame.shownMaxMv ~= player.maxMv) then
-        cells.mv:echo(tostring(player.mv), getBandLabelColor(player.mv, player.maxMv), "c")
+        cells.mv:echo(tostring(player.mv), tint(player, getBandLabelColor(player.mv, player.maxMv)), "c")
         frame.shownMv = player.mv
         frame.shownMaxMv = player.maxMv
     end
 
     if cells.br and frame.shownBr ~= player.br then
-        cells.br:echo(tostring(player.br), getBandLabelColor(player.br, 100), "c")
+        cells.br:echo(tostring(player.br), tint(player, getBandLabelColor(player.br, 100)), "c")
         frame.shownBr = player.br
     end
 
@@ -934,19 +968,19 @@ function MPWindow.updatePlayerFrame(index, player)
     end
 
     if cells.class and frame.shownClass ~= player.class then
-        cells.class:echo(tostring(player.class), "cyan", "c")
+        cells.class:echo(tostring(player.class), tint(player, "cyan"), "c")
         frame.shownClass = player.class
     end
 
     if cells.level and frame.shownLevel ~= player.level then
-        cells.level:echo(tostring(player.level), "yellow", "c")
+        cells.level:echo(tostring(player.level), tint(player, "yellow"), "c")
         frame.shownLevel = player.level
     end
 
     if cells.group then
         local groupName = MPWindow.getPlayerGroup(player.name)
         if frame.shownGroup ~= groupName then
-            cells.group:echo(groupName, "orange", "c")
+            cells.group:echo(groupName, tint(player, "orange"), "c")
             frame.shownGroup = groupName
         end
     end
@@ -996,9 +1030,12 @@ function MPWindow.getDisplayList()
     end
     local selfKey = self and self.name and self.name:lower() or nil
     local hidden = getHiddenPlayers() or {}
+    -- the Hide Offline Players option; your own row is never offline
+    local hideOffline = MedUI and MedUI.options and MedUI.options.mpHideOffline
     for _, p in ipairs(MultiPlay.myForm) do
         local key = p.name and p.name:lower()
-        if not (selfKey and key == selfKey) and not (key and hidden[key]) then
+        if not (selfKey and key == selfKey) and not (key and hidden[key])
+            and not (hideOffline and p.offline) then
             n = n + 1
             list[n] = p
         end
@@ -1127,8 +1164,12 @@ function MPWindow.UpdateConsole()
                 table.insert(rowParts, cell)
             end
         end
-        table.insert(rowParts, "\n")
-        table.insert(parts, table.concat(rowParts))
+        local line = table.concat(rowParts)
+        if player.offline then
+            -- the whole row, separators too, in gray
+            line = OFFLINE_CECHO .. line:gsub("<[^>]*>", "")
+        end
+        table.insert(parts, line .. "\n")
     end
 
     if #parts > 0 then

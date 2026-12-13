@@ -11,6 +11,7 @@ MedUI is a Mudlet package for the Medievia MUD that gives you a modern layout: t
 - **Windows side by side in the dock**: put the map next to another window, above your chat. Drag one onto the side of another, or use its right-click menu.
 - **SpellUp**: `spellup` casts the spells on your list that you don't have. Set the list with `spellup add`, `spellup remove` and `spellup show`.
 - **Buff icons sorted by time left**: the ones about to run out are on the right.
+- **Offline characters in MultiPlay** are grayed out when their profile disconnects, closes or turns MultiPlay off. Hide them with `medui hideOffline`.
 
 ### 2.1.0
 
@@ -76,7 +77,7 @@ The map, chat, MultiPlay and gauge windows sit in one dock on the right, in rows
 Icons at the top of the screen for the companion packages you have installed, such as MedDummyMeter and MedTrade. Click one to open or close its window. Drag the bar left or right, or collapse it with its arrow. `medui companions` turns it on or off.
 
 ### MultiPlay
-For playing several characters in separate Mudlet profiles at once. A MultiPlay Stats window shows every character's health, mana, movement, breath, class, level and spells, as text or as gauges (`medui mpgauges`), sortable by clicking a column header. Hide columns from the options window, hide characters with `#+h <name>`, and set the font size with `medui mpFontSize <n>`. Send commands to your other profiles:
+For playing several characters in separate Mudlet profiles at once. A MultiPlay Stats window shows every character's health, mana, movement, breath, class, level and spells, as text or as gauges (`medui mpgauges`), sortable by clicking a column header. Hide columns from the options window, hide characters with `#+h <name>`, hide offline characters with `medui hideOffline` (otherwise they are grayed out), and set the font size with `medui mpFontSize <n>`. Send commands to your other profiles:
 
 | Command | Sends to |
 |---|---|
