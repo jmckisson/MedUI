@@ -8,13 +8,18 @@
               available on older Mudlet versions.
     dock    - (Mudlet 5.0+) one Adjustable.Container ("MedUI Dock") attached to
               the right border, holding a nested container per window
-              ("MedUI Dock Map", "MedUI Dock Chat", "MedUI Dock MultiPlay").
+              ("MedUI Dock Map", "MedUI Dock Chat", "MedUI Dock MultiPlay"),
+              laid out in rows: top to bottom, each row holding one section
+              or several side by side.
               The nested containers use Adjustable's dragOut option, so
               dragging a section's title bar out of the dock floats it over the
               game text; the sections left behind share out the space. The
               right-click "Back to the dock" item (or `medui redock`) puts it back.
-              Dragging the line between two docked sections resizes the pair;
-              `medui dock reset` goes back to the default sizes.
+              Dragging a section within the dock (or its right-click menu)
+              moves it to another row or beside another section. Dragging the
+              line between two rows, or between two sections side by side,
+              resizes the pair; `medui dock reset` goes back to the default
+              sizes, one section per row.
 
   The rest of MedUI only ever talks to MedUI.MedMap.AdjCont, MedChat.AdjCont
   and MPWindow.window. Those pointers name whichever container is home in the
@@ -52,94 +57,54 @@ local function allKeys()
   return keys
 end
 
--- The order the dock stacks its windows in, top to bottom. The user sets it
--- by dragging a section within the dock or with its Move up / Move down
--- menu items; it is saved as MedUI.options.dockOrder, which also keeps the
--- place of a window that is gone for now (an external one unregistered, the
--- gauges moved back to the bottom) so it comes back to the same slot.
--- Windows the saved order does not have yet go at the bottom, in allKeys order.
-local function savedOrder()
-  local saved = MedUI.options and MedUI.options.dockOrder
-  return type(saved) == "table" and saved or {}
+-- How the dock arranges its windows: rows, top to bottom, each holding one
+-- window or several side by side, left to right. The user arranges them by
+-- dragging a section within the dock or with its Move up / down / left /
+-- right and Join the row above menu items. They are saved as
+-- MedUI.options.dockOrder, e.g. {{"map", "vframes"}, {"chat"}, {"multiplay"}},
+-- which also keeps the place of a window that is gone for now (closed,
+-- floating, an external one unregistered, the gauges moved back to the
+-- bottom) so it comes back to the same spot. A saved order from before rows,
+-- a plain list of keys, reads as one window per row.
+local function savedRows()
+  local saved = L.savedOption("dockOrder")
+  local rows, seen = {}, {}
+  if type(saved) ~= "table" then return rows end
+  for _, entry in ipairs(saved) do
+    local row = {}
+    for _, key in ipairs(type(entry) == "table" and entry or {entry}) do
+      if type(key) == "string" and not seen[key] then
+        row[#row + 1] = key
+        seen[key] = true
+      end
+    end
+    if #row > 0 then rows[#rows + 1] = row end
+  end
+  return rows
 end
 
-function L.dockOrder()
-  local known, seen, order = {}, {}, {}
-  local all = allKeys()
-  for _, key in ipairs(all) do known[key] = true end
-  for _, key in ipairs(savedOrder()) do
-    if known[key] and not seen[key] then
-      order[#order + 1] = key
-      seen[key] = true
-    end
+--- The dock's rows, as saved: every window there is or was, shown in the
+-- dock or not. Windows the saved rows do not have yet each get a row at the
+-- bottom, in allKeys order. A new table every call, free to change.
+function L.dockRows()
+  local rows, seen = savedRows(), {}
+  for _, row in ipairs(rows) do
+    for _, key in ipairs(row) do seen[key] = true end
   end
-  for _, key in ipairs(all) do
-    if not seen[key] then order[#order + 1] = key end
+  for _, key in ipairs(allKeys()) do
+    if not seen[key] then rows[#rows + 1] = {key} end
   end
-  return order
+  return rows
 end
 
--- Saves `order` (the windows there are now, in their new order), keeping the
--- slots of saved windows that are not there now
-local function storeOrder(order)
-  local inNew, seen, slots = {}, {}, {}
-  for _, key in ipairs(order) do inNew[key] = true end
-  for _, key in ipairs(savedOrder()) do
-    if type(key) == "string" and not seen[key] then
-      slots[#slots + 1] = key
-      seen[key] = true
-    end
-  end
-  for _, key in ipairs(order) do
-    if not seen[key] then slots[#slots + 1] = key end
-  end
-  -- the slots of the windows there now take them in their new order
-  local nextKey = 1
-  for i, key in ipairs(slots) do
-    if inNew[key] then
-      slots[i] = order[nextKey]
-      nextKey = nextKey + 1
-    end
-  end
-  MedUI.options.dockOrder = slots
-  MedUI.saveOptions(true)
-end
-
---- Re-stacks the dock with its docked windows in `docked`'s order (the same
--- windows as L._docked, rearranged). Hidden and floating windows keep their
--- places in between.
-function L.setDockedOrder(docked)
-  local full, wanted, nextKey = L.dockOrder(), {}, 1
-  for _, key in ipairs(docked) do wanted[key] = true end
-  for i, key in ipairs(full) do
-    if wanted[key] then
-      full[i] = docked[nextKey]
-      nextKey = nextKey + 1
-    end
-  end
+--- Re-lays the dock with `rows` (L.dockRows(), rearranged) and saves them
+function L.setDockRows(rows)
   -- saving before the options are loaded would write the defaults over them
-  if MedUI._optionsLoaded then storeOrder(full) end
+  if MedUI._optionsLoaded then
+    MedUI.options.dockOrder = table.deepcopy(rows)
+    MedUI.saveOptions(true)
+  end
   L.refresh()
-end
-
---- Moves a docked window one place up (delta -1) or down (+1) the dock
-function L.moveSection(key, delta)
-  local list = {}
-  for i, k in ipairs(L._docked or {}) do list[i] = k end
-  local i = table.index_of(list, key)
-  local j = i and i + delta
-  if not (j and list[j]) then return false end
-  list[i], list[j] = list[j], list[i]
-  L.setDockedOrder(list)
-  return true
-end
-
--- Whether a docked window has a docked neighbour above (-1) or below (+1)
-local function canMove(key, delta)
-  if L.mode ~= "dock" or not L.isDocked(L.sections[key]) then return false end
-  local list = L._docked or {}
-  local i = table.index_of(list, key)
-  return i ~= nil and list[i + delta] ~= nil
 end
 
 L.dockName = "MedUI Dock"
@@ -149,13 +114,20 @@ L.defaultDockWidth = "30.303%" -- the same w/3.3 the classic layout reserves
 -- only resize the dock, never move it.
 L.gripWidth = 6
 
--- The least height a docked section gets, from dragging the line between two
--- of them or from the stacking (L.refresh): the title row and a couple of
--- lines of text, so none of them ends up looking hidden
+-- The least height a dock row gets, from dragging the line between two of
+-- them or from the layout (L.refresh): the title row and a couple of lines of
+-- text, so none of them ends up looking hidden
 L.minSectionHeight = 70
+-- The least width a section gets beside others in a row, the same way
+L.minSectionWidth = 100
 
--- Each section's default share of the dock when all are docked and visible;
--- dragging the line between two sections changes theirs (see L.weight).
+-- Dropping a section on this outer fraction of another docked section's
+-- width, either side, puts it beside that one (see dropRows)
+L.besideZone = 0.25
+
+-- Each section's default share of the dock's height when all are docked and
+-- visible; a row takes the largest share of the sections in it. Dragging the
+-- line between two rows changes theirs (see L.weight).
 L.sectionDefs = {
   map       = {name = "MedUI Dock Map",       title = "Medievia Map",    weight = 4},
   chat      = {name = "MedUI Dock Chat",      title = "Medievia Chat",   weight = 4},
@@ -240,12 +212,31 @@ function L.weight(key)
   return L.sectionDefs[key].weight
 end
 
+-- The shares of their rows' width the user has dragged sections to, by key,
+-- kept and saved (as MedUI.options.dockWidths) the same way
+local function widthsTable()
+  if not L.widths then
+    local saved = savedOption("dockWidths")
+    L.widths = type(saved) == "table" and table.deepcopy(saved) or {}
+  end
+  return L.widths
+end
+
+-- A section's share of its row's width: the one it was dragged to, or an
+-- even share
+function L.widthWeight(key)
+  local w = tonumber(widthsTable()[key])
+  if w and w > 0 then return w end
+  return 1
+end
+
 local function saveWeights()
   if not L._weightsDirty then return end
   L._weightsDirty = nil
   -- saving before the options are loaded would write the defaults over them
   if MedUI._optionsLoaded then
     MedUI.options.dockWeights = table.deepcopy(weightsTable())
+    MedUI.options.dockWidths = table.deepcopy(widthsTable())
     MedUI.saveOptions(true)
   end
 end
@@ -366,6 +357,132 @@ function L.allContainers()
   if L.dock then list[#list + 1] = L.dock end
   return list
 end
+
+---------------------------------------------------------------------------------
+-- Rows
+---------------------------------------------------------------------------------
+
+-- Whether a window is in the dock and showing there
+local function isShownDocked(key)
+  local s = L.sections[key]
+  return s ~= nil and wanted(key) and not s.hidden and L.isDocked(s)
+end
+
+local function shownIn(row)
+  local n = 0
+  for _, key in ipairs(row) do
+    if isShownDocked(key) then n = n + 1 end
+  end
+  return n
+end
+
+--- The rows the dock shows: `rows` (default L.dockRows()) with only the
+-- windows showing in the dock, and no empty rows
+function L.shownRows(rows)
+  local shown = {}
+  for _, row in ipairs(rows or L.dockRows()) do
+    local r = {}
+    for _, key in ipairs(row) do
+      if isShownDocked(key) then r[#r + 1] = key end
+    end
+    if #r > 0 then shown[#shown + 1] = r end
+  end
+  return shown
+end
+
+-- Where a window is in `rows`: its row's index and its place in that row
+local function locate(rows, key)
+  for r, row in ipairs(rows) do
+    for c, k in ipairs(row) do
+      if k == key then return r, c end
+    end
+  end
+end
+
+-- Takes a window out of `rows`, and its row with it if that leaves it empty
+local function removeKey(rows, key)
+  local r, c = locate(rows, key)
+  if not r then return end
+  table.remove(rows[r], c)
+  if #rows[r] == 0 then table.remove(rows, r) end
+end
+
+local function sameRows(a, b)
+  if #a ~= #b then return false end
+  for i, row in ipairs(a) do
+    if #row ~= #b[i] then return false end
+    for j, key in ipairs(row) do
+      if b[i][j] ~= key then return false end
+    end
+  end
+  return true
+end
+
+-- Moves a docked window within `rows` (changing it), as its right-click menu
+-- asks:
+--   up / down    alone in its row: the row changes places with the row above
+--                or below. Sharing its row: it goes on a row of its own just
+--                above or below that row.
+--   left / right it changes places with the window beside it
+--   beside       it goes to the right end of the row above
+-- Windows not showing in the dock are stepped over and keep their places.
+-- @return true if anything moved
+local function applyMove(rows, key, dir)
+  if not isShownDocked(key) then return false end
+  local r, c = locate(rows, key)
+  if not r then return false end
+  local row = rows[r]
+  if dir == "left" or dir == "right" then
+    local step = dir == "left" and -1 or 1
+    local j = c + step
+    while row[j] and not isShownDocked(row[j]) do j = j + step end
+    if not row[j] then return false end
+    row[c], row[j] = row[j], row[c]
+    return true
+  end
+  -- the nearest row above (below for down) with a window showing
+  local step = dir == "down" and 1 or -1
+  local t = r + step
+  while rows[t] and shownIn(rows[t]) == 0 do t = t + step end
+  if dir == "beside" then
+    if not rows[t] then return false end
+    table.insert(rows[t], key)
+    table.remove(row, c)
+    if #row == 0 then table.remove(rows, r) end
+    return true
+  end
+  if shownIn(row) > 1 then
+    table.remove(row, c)
+    table.insert(rows, dir == "down" and r + 1 or r, {key})
+    return true
+  end
+  if not rows[t] then return false end
+  rows[r], rows[t] = rows[t], rows[r]
+  return true
+end
+
+--- Moves a docked window "up", "down", "left", "right" or "beside" (the row
+-- above); see applyMove
+function L.moveSection(key, dir)
+  local rows = L.dockRows()
+  if not applyMove(rows, key, dir) then return false end
+  L.setDockRows(rows)
+  return true
+end
+
+-- Whether L.moveSection(key, dir) would move anything
+local function canMove(key, dir)
+  return L.mode == "dock" and applyMove(L.dockRows(), key, dir)
+end
+
+-- The right-click menu items for moving a docked window
+local moveItems = {
+  {"Move up", "up"},
+  {"Move down", "down"},
+  {"Move left", "left"},
+  {"Move right", "right"},
+  {"Join the row above", "beside"},
+}
 
 ---------------------------------------------------------------------------------
 -- The dock and its sections
@@ -632,10 +749,11 @@ function L.ensureSection(key)
   s.adjLabel:setMoveCallback("MedUI.Layout.onSectionMove", key)
   L.addMenuItem(s, "Back to the dock", function() L.dockSection(key) end,
     function() return L.mode == "dock" and not L.isDocked(s) end)
-  L.addMenuItem(s, "Move up", function() L.moveSection(key, -1) end,
-    function() return canMove(key, -1) end)
-  L.addMenuItem(s, "Move down", function() L.moveSection(key, 1) end,
-    function() return canMove(key, 1) end)
+  for _, item in ipairs(moveItems) do
+    local name, dir = item[1], item[2]
+    L.addMenuItem(s, name, function() L.moveSection(key, dir) end,
+      function() return canMove(key, dir) end)
+  end
   L.applyWindowMenu(key, s)
   s.exitLabel:setClickCallback(function()
     s:hide()
@@ -682,81 +800,110 @@ local function pct(n)
   return string.format("%.4f%%", n)
 end
 
---- Each docked section's height in pixels, top to bottom: its share of the
--- dock by weight, but never under L.minSectionHeight, the others sharing what
--- is left by their weights. That way a section dragged small on a big screen,
--- or saved small, still shows its title and a couple of lines on a laptop.
--- nil when the dock has no height yet or no room for every minimum, and the
--- plain weight shares are used.
-function L.sectionHeights(keys, insideHeight)
-  local n, min = #keys, L.minSectionHeight
-  if n == 0 or not insideHeight or insideHeight < n * min then return nil end
-  local heights, held = {}, {}
+--- Splits `total` pixels between shares in proportion to `weights`, but never
+-- gives one under `min`, the others sharing what is left by their weights.
+-- That way a section dragged small on a big screen, or saved small, still
+-- shows its title and a couple of lines on a laptop. Returns each share as a
+-- fraction of the total; the plain weight fractions when there is no size yet
+-- or no room for every minimum.
+function L.fitShares(weights, total, min)
+  local n, sum, out = #weights, 0, {}
+  for _, w in ipairs(weights) do sum = sum + w end
+  if n == 0 or sum <= 0 then return out end
+  if not total or total <= 0 or total < n * min then
+    for i, w in ipairs(weights) do out[i] = w / sum end
+    return out
+  end
+  local held = {}
   -- each pass holds at the minimum whatever fell under it; at most n of them
   for _ = 1, n + 1 do
-    local free, freeWeight = insideHeight, 0
-    for i, key in ipairs(keys) do
-      if held[i] then free = free - min else freeWeight = freeWeight + L.weight(key) end
+    local free, freeWeight = total, 0
+    for i, w in ipairs(weights) do
+      if held[i] then free = free - min else freeWeight = freeWeight + w end
     end
     local more = false
-    for i, key in ipairs(keys) do
+    for i, w in ipairs(weights) do
       if held[i] then
-        heights[i] = min
+        out[i] = min
       else
-        heights[i] = free * L.weight(key) / freeWeight
-        if heights[i] < min then held[i], more = true, true end
+        out[i] = free * w / freeWeight
+        if out[i] < min then held[i], more = true, true end
       end
     end
-    if not more then return heights end
+    if not more then break end
   end
-  return heights
+  for i, px in ipairs(out) do out[i] = px / total end
+  return out
 end
 
--- Stacks the sections still in the dock, top to bottom (built-ins in L.order,
--- then external windows), sharing the dock's height by L.weight. Each section's
--- visibility is worked out from the options rather than read back from
--- Geyser's flags: showing the dock re-shows everything in it, MultiPlay
--- included even when it is disabled.
+-- A row's share of the dock's height: the largest of its sections'
+local function rowWeight(row)
+  local w = 0
+  for _, key in ipairs(row) do w = math.max(w, L.weight(key)) end
+  return w
+end
+
+--- Where each section of `rows` goes in a dock whose inside is `width` x
+-- `height` pixels: the rows share the height by rowWeight, never under
+-- L.minSectionHeight, and the sections of a row share its width by
+-- L.widthWeight, never under L.minSectionWidth.
+-- @return key -> {x, y, w, h}, as fractions of the dock's inside
+function L.layoutRows(rows, width, height)
+  local rowWeights = {}
+  for i, row in ipairs(rows) do rowWeights[i] = rowWeight(row) end
+  local heights = L.fitShares(rowWeights, height, L.minSectionHeight)
+  local places, y = {}, 0
+  for i, row in ipairs(rows) do
+    local widthWeights = {}
+    for j, key in ipairs(row) do widthWeights[j] = L.widthWeight(key) end
+    local widths = L.fitShares(widthWeights, width, L.minSectionWidth)
+    local x = 0
+    for j, key in ipairs(row) do
+      places[key] = {x = x, y = y, w = widths[j], h = heights[i]}
+      x = x + widths[j]
+    end
+    y = y + heights[i]
+  end
+  return places
+end
+
+-- Puts a docked section at its place (fractions of the dock's inside)
+local function place(s, f)
+  s:move(pct(f.x * 100), pct(f.y * 100))
+  s:resize(pct(f.w * 100), pct(f.h * 100))
+end
+
+-- Lays out the sections still in the dock by their rows (see L.layoutRows).
+-- Each section's visibility is worked out from the options rather than read
+-- back from Geyser's flags: showing the dock re-shows everything in it,
+-- MultiPlay included even when it is disabled.
 function L.refresh()
   if L.mode ~= "dock" or not L.dock then return end
   local dock = L.dock
-  local keys = L.dockOrder()
-
-  local docked, total = {}, 0
-  for _, key in ipairs(keys) do
-    local s = L.sections[key]
-    if s and wanted(key) and not s.hidden and L.isDocked(s) then
-      docked[#docked + 1] = key
-      total = total + L.weight(key)
-    end
-  end
-  -- top to bottom, for finding a dragged edge's neighbour
-  L._docked = docked
+  local rows = L.dockRows()
+  local shown = L.shownRows(rows)
+  -- for finding a dragged edge's neighbors and where a drop lands
+  L._rows = shown
 
   -- an empty dock gives its border back. Showing it re-shows every section
   -- in it, so the sections are sorted out after.
-  setShown(dock, #docked > 0)
+  setShown(dock, #shown > 0)
 
-  for _, key in ipairs(keys) do
-    local s = L.sections[key]
-    if s then
-      setShown(s, wanted(key))
-      -- an earlier version of this file held docked sections still with
-      -- noResize (Mudlet 5.1+); their edges are handled in L.onSectionMove now
-      if s.noResize then s.noResize = false end
+  for _, row in ipairs(rows) do
+    for _, key in ipairs(row) do
+      local s = L.sections[key]
+      if s then
+        setShown(s, wanted(key))
+        -- an earlier version of this file held docked sections still with
+        -- noResize (Mudlet 5.1+); their edges are handled in L.onSectionMove now
+        if s.noResize then s.noResize = false end
+      end
     end
   end
 
-  local insideHeight = dock.Inside:get_height()
-  local heights = L.sectionHeights(docked, insideHeight)
-  local y = 0
-  for i, key in ipairs(docked) do
-    local share = heights and (heights[i] / insideHeight * 100) or (L.weight(key) / total * 100)
-    local s = L.sections[key]
-    s:move("0%", pct(y))
-    s:resize("100%", pct(share))
-    y = y + share
-  end
+  local inside = dock.Inside
+  L._places = L.layoutRows(shown, inside:get_width(), inside:get_height())
+  for key, f in pairs(L._places) do place(L.sections[key], f) end
 
   if MedUI.MedMap and MedUI.MedMap.fitMapFont then
     MedUI.MedMap.fitMapFont()
@@ -807,17 +954,19 @@ end
 -- Resizing docked sections
 ---------------------------------------------------------------------------------
 
--- A docked section's top or bottom edge is the line it shares with the section
--- above or below it. Dragging it moves that line: one section grows by what
--- the other gives up, the pair keeps its combined height, and every other
--- section stays where it is. Adjustable's own edge drag would resize the one
--- section alone (to snap back on the drop), so these handlers take a docked
--- section's edge grabs and pass everything else - moves, hovering for the
--- cursor, the right-click menu, sections floating outside the dock - on to it.
+-- A docked section's top or bottom edge is the line between its row and the
+-- row above or below; its left or right edge is the line between it and the
+-- section beside it. Dragging an edge moves that line: one side grows by what
+-- the other gives up, the two keep their combined size, and everything else
+-- stays where it is. A line between rows resizes every section in both rows.
+-- Adjustable's own edge drag would resize the one section alone (to snap
+-- back on the drop), so these handlers take a docked section's edge grabs
+-- and pass everything else - moves, hovering for the cursor, the right-click
+-- menu, sections floating outside the dock - on to it.
 
 -- L._grab: {key, edge, pair, offset} from a left press on a docked section's
--- edge until its release. pair is the two sections the line divides (see
--- pairFor); offset is how far that line sat from the pointer at the press.
+-- edge until its release. pair is what the line divides (see pairFor);
+-- offset is how far that line sat from the pointer at the press.
 
 -- The same edge zones Adjustable uses, so a grab matches the cursor shown
 local function edgeAt(s, event)
@@ -826,64 +975,98 @@ local function edgeAt(s, event)
   if top and bottom then top = false end
   if top then return "top" end
   if bottom then return "bottom" end
-  if event.x <= 10 or event.x >= w - 10 then return "side" end
+  local left, right = event.x <= 10, event.x >= w - 10
+  if left and right then left = false end
+  if left then return "left" end
+  if right then return "right" end
   return nil
 end
 
-local function pointerY(s, event)
-  local _, y = getMousePosition()
-  if y then return y end
-  return s.adjLabel:get_y() + event.y
+-- The pointer's position along `axis` ("x" or "y")
+local function pointerAt(s, event, axis)
+  local x, y = getMousePosition()
+  if axis == "x" then return x or (s.adjLabel:get_x() + event.x) end
+  return y or (s.adjLabel:get_y() + event.y)
 end
 
 local function round3(n)
   return math.floor(n * 1000 + 0.5) / 1000
 end
 
--- Places a docked section at a pixel top (from the dock's inside) and height
-local function place(s, top, height, insideHeight)
-  s:move("0%", pct(top / insideHeight * 100))
-  s:resize("100%", pct(height / insideHeight * 100))
+-- Works out at the press which line an edge grab moves, the sections either
+-- side of it (first: above or left; second: below or right) and the span
+-- they cover, so a drag only ever moves that line. nil for the dock's own
+-- edges (the first row's top, the last row's bottom, a row's outer sides).
+local function pairFor(key, edge)
+  local rows = L._rows or {}
+  local r, c = locate(rows, key)
+  if not r then return nil end
+  local p
+  if edge == "top" or edge == "bottom" then
+    local o = edge == "bottom" and r + 1 or r - 1
+    if not rows[o] then return nil end
+    local upper, lower = rows[math.min(r, o)], rows[math.max(r, o)]
+    local a, b = L.sections[upper[1]], L.sections[lower[1]]
+    if not (a and b) then return nil end
+    p = {axis = "y", first = upper, second = lower, min = L.minSectionHeight,
+         start = a:get_y(), line = b:get_y(), finish = b:get_y() + b:get_height(),
+         total = rowWeight(upper) + rowWeight(lower)}
+  else
+    local row = rows[r]
+    local o = edge == "right" and c + 1 or c - 1
+    if not row[o] then return nil end
+    local left, right = row[math.min(c, o)], row[math.max(c, o)]
+    local a, b = L.sections[left], L.sections[right]
+    if not (a and b) then return nil end
+    p = {axis = "x", first = {left}, second = {right}, min = L.minSectionWidth,
+         start = a:get_x(), line = b:get_x(), finish = b:get_x() + b:get_width(),
+         total = L.widthWeight(left) + L.widthWeight(right)}
+  end
+  if p.finish - p.start < 2 * p.min then return nil end
+  return p
 end
 
--- Works out at the press which line a top/bottom grab moves and the span the
--- pair covers, so a drag only ever moves that line. nil for the dock's own
--- top and bottom (the first section's top, the last one's bottom).
-local function pairFor(key, edge)
-  local list = L._docked or {}
-  local i = table.index_of(list, key)
-  if not i then return nil end
-  local other = list[edge == "bottom" and i + 1 or i - 1]
-  if not other or not L.sections[other] then return nil end
-  local upper, lower = key, other
-  if edge == "top" then upper, lower = other, key end
-  local a, b = L.sections[upper], L.sections[lower]
-  local pairTop, pairBottom = a:get_y(), b:get_y() + b:get_height()
-  if pairBottom - pairTop < 2 * L.minSectionHeight then return nil end
-  return {upper = upper, lower = lower, top = pairTop, bottom = pairBottom,
-          line = edge == "bottom" and pairTop + a:get_height() or b:get_y()}
+-- Puts a docked section's span along `axis` at pixel `from` (from the dock's
+-- inside) and `size`, leaving the other axis as it is
+local function placeSpan(key, axis, from, size, insideSize)
+  local s, f = L.sections[key], L._places and L._places[key]
+  if not (s and f) then return end
+  if axis == "y" then
+    f.y, f.h = from / insideSize, size / insideSize
+  else
+    f.x, f.w = from / insideSize, size / insideSize
+  end
+  place(s, f)
 end
 
 local function dragEdge(s, grab, event)
   local p = grab.pair
-  local a, b = L.sections[p.upper], L.sections[p.lower]
-  if not (a and b) then return end
   local inside = L.dock.Inside
-  local insideTop, insideHeight = inside:get_y(), inside:get_height()
-  if insideHeight <= 0 then return end
+  local insideStart, insideSize
+  if p.axis == "y" then
+    insideStart, insideSize = inside:get_y(), inside:get_height()
+  else
+    insideStart, insideSize = inside:get_x(), inside:get_width()
+  end
+  if insideSize <= 0 then return end
 
-  local min = L.minSectionHeight
-  local line = pointerY(s, event) + grab.offset
-  line = math.max(p.top + min, math.min(p.bottom - min, line))
+  local line = pointerAt(s, event, p.axis) + grab.offset
+  line = math.max(p.start + p.min, math.min(p.finish - p.min, line))
 
-  place(a, p.top - insideTop, line - p.top, insideHeight)
-  place(b, line - insideTop, p.bottom - line, insideHeight)
+  for _, key in ipairs(p.first) do
+    placeSpan(key, p.axis, p.start - insideStart, line - p.start, insideSize)
+  end
+  for _, key in ipairs(p.second) do
+    placeSpan(key, p.axis, line - insideStart, p.finish - line, insideSize)
+  end
 
-  -- the pair's combined share is split as their heights now are
-  local total = L.weight(p.upper) + L.weight(p.lower)
-  local wa = round3(total * (line - p.top) / (p.bottom - p.top))
-  local weights = weightsTable()
-  weights[p.upper], weights[p.lower] = wa, round3(total - wa)
+  -- the pair's combined share is split as their sizes now are; every
+  -- section of a row gets its row's share
+  local wa = round3(p.total * (line - p.start) / (p.finish - p.start))
+  local wb = round3(p.total - wa)
+  local weights = p.axis == "y" and weightsTable() or widthsTable()
+  for _, key in ipairs(p.first) do weights[key] = wa end
+  for _, key in ipairs(p.second) do weights[key] = wb end
   L._weightsDirty = true
 end
 
@@ -898,10 +1081,9 @@ function L.onSectionClick(key, event)
   if event.button == "LeftButton" and L.mode == "dock" and L.isDocked(s) then
     local edge = edgeAt(s, event)
     if edge then
-      local grab = {key = key, edge = edge}
-      if edge ~= "side" then
-        grab.pair = pairFor(key, edge)
-        if grab.pair then grab.offset = grab.pair.line - pointerY(s, event) end
+      local grab = {key = key, edge = edge, pair = pairFor(key, edge)}
+      if grab.pair then
+        grab.offset = grab.pair.line - pointerAt(s, event, grab.pair.axis)
       end
       L._grab = grab
     end
@@ -914,8 +1096,8 @@ function L.onSectionMove(key, event)
   if not s then return end
   local grab = L._grab
   if grab and grab.key == key then
-    -- a side grab, or the dock's own top or bottom, does nothing: a docked
-    -- section is always the dock's width, and the dock is always full height
+    -- a grab on the dock's own edge does nothing: the rows always fill the
+    -- dock, and the dock is always full height
     if grab.pair and L.mode == "dock" and L.isDocked(s) then
       dragEdge(s, grab, event)
     end
@@ -936,13 +1118,14 @@ function L.onSectionRelease(key, event)
   Adjustable.Container.onRelease(s, s.adjLabel, event)
 end
 
--- `medui dock reset`: the sections' default heights and order, and the
--- default dock width
+-- `medui dock reset`: the default dock width, and the sections back in their
+-- default order, one per row, at their default heights
 function L.resetSizes()
-  L.weights = {}
+  L.weights, L.widths = {}, {}
   L._weightsDirty = nil
   if MedUI._optionsLoaded then
     MedUI.options.dockWeights = nil
+    MedUI.options.dockWidths = nil
     MedUI.options.dockWidth = nil
     MedUI.options.dockOrder = nil
     MedUI.saveOptions(true)
@@ -953,34 +1136,87 @@ function L.resetSizes()
     L.refresh()
   end
   if MedUI.Gauges and MedUI.Gauges.resetSize then MedUI.Gauges.resetSize() end
-  cecho("\n<DeepSkyBlue>MedUI: the dock is back to its default width, section heights and order.\n")
+  cecho("\n<DeepSkyBlue>MedUI: the dock is back to its default width, with each window on a row of its own at its default height.\n")
 end
 
--- The docked order a section moved within the dock asks for: it goes to the
--- slot its middle was dropped in, among the others where they still are.
--- nil if that is the order it had.
-local function dropOrder(key, s)
-  local list = L._docked or {}
-  if not table.index_of(list, key) then return nil end
+local function within(px, py, x, y, w, h)
+  return px >= x and px < x + w and py >= y and py < y + h
+end
+
+-- The rows a section moved within the dock asks for, from where it was let go:
+--   the pointer over the outer L.besideZone of another docked section's
+--   width: beside that section, on that side;
+--   otherwise on a row of its own, above the first row whose middle is below
+--   the section's middle (at the bottom if none is). A section sharing a row
+--   stays put if the pointer is still over its own place (a wiggle, a click).
+-- The others stay where they are. nil if that is where it was.
+local function dropRows(key, s)
+  if not isShownDocked(key) then return nil end
   local middle = s:get_y() + s:get_height() / 2
-  local order, at = {}, 1
-  for _, k in ipairs(list) do
-    if k ~= key then
-      order[#order + 1] = k
+  local px, py = getMousePosition()
+  if not (px and py) then
+    px, py = s:get_x() + s:get_width() / 2, middle
+  end
+
+  local rows, before = L.dockRows(), L.dockRows()
+  local shown = L.shownRows(rows)
+
+  -- a section alone in its row comes back to the same place by itself
+  local shared = false
+  for _, row in ipairs(shown) do
+    if #row > 1 and table.contains(row, key) then shared = true end
+  end
+  local inside, own = L.dock.Inside, L._places and L._places[key]
+  local iw, ih = inside:get_width(), inside:get_height()
+  if shared and own and iw > 0 and ih > 0
+      and within(px, py, inside:get_x() + own.x * iw, inside:get_y() + own.y * ih,
+                 own.w * iw, own.h * ih) then
+    return nil
+  end
+
+  for _, row in ipairs(shown) do
+    for _, k in ipairs(row) do
       local o = L.sections[k]
-      if o and o:get_y() + o:get_height() / 2 < middle then at = at + 1 end
+      if k ~= key and o then
+        local x, y, w, h = o:get_x(), o:get_y(), o:get_width(), o:get_height()
+        if within(px, py, x, y, w, h) then
+          local side = (px < x + w * L.besideZone and "left")
+                    or (px >= x + w * (1 - L.besideZone) and "right") or nil
+          if side then
+            removeKey(rows, key)
+            local r, c = locate(rows, k)
+            table.insert(rows[r], side == "left" and c or c + 1, key)
+            return not sameRows(rows, before) and rows or nil
+          end
+        end
+      end
     end
   end
-  table.insert(order, at, key)
-  for i, k in ipairs(list) do
-    if order[i] ~= k then return order end
+
+  -- a row of its own. Each row is judged by a section in it other than this
+  -- one, so a row this one is leaving still counts.
+  local target, last
+  for _, row in ipairs(shown) do
+    local k = row[1] ~= key and row[1] or row[2]
+    local o = k and L.sections[k]
+    if o then
+      last = k
+      if not target and middle < o:get_y() + o:get_height() / 2 then target = k end
+    end
   end
-  return nil
+  if not last then return nil end
+  removeKey(rows, key)
+  if target then
+    table.insert(rows, (locate(rows, target)), {key})
+  else
+    table.insert(rows, (locate(rows, last)) + 1, {key})
+  end
+  return not sameRows(rows, before) and rows or nil
 end
 
 -- A drop is where a section finished leaving the dock, being moved inside it
--- or having an edge dragged. One moved inside goes to the slot it was dropped
--- in; the dock re-stacks and the new state is saved straight away.
+-- or having an edge dragged. One moved inside goes where it was dropped (see
+-- dropRows); the dock is laid out again and the new state saved straight away.
 function L.onDropped(_, name)
   if name == L.dockName then
     L.onDockResized()
@@ -992,9 +1228,9 @@ function L.onDropped(_, name)
       local edgeDrag = L._lastGrab ~= nil
       L._grab, L._lastGrab = nil, nil
       saveWeights()
-      local order = not edgeDrag and L.mode == "dock" and L.isDocked(s) and dropOrder(key, s)
-      if order then
-        L.setDockedOrder(order)
+      local rows = not edgeDrag and L.mode == "dock" and L.isDocked(s) and dropRows(key, s)
+      if rows then
+        L.setDockRows(rows)
       else
         L.refresh()
       end
@@ -1105,7 +1341,8 @@ end
 --   widgets() -> { Geyser widgets to move into the dock }          [required]
 --   home()    -> the package's own Adjustable.Container            [required]
 --   package   owning package name; its uninstall unregisters it    [recommended]
---   weight    share of the dock's height (default 2; map/chat are 4)
+--   weight    share of the dock's height (default 2; map/chat are 4); a row
+--             of windows side by side takes the largest of theirs
 --   wanted()  -> false while the window should not be shown at all  [optional]
 function L.registerExternal(spec)
   assert(type(spec) == "table", "registerExternal: spec must be a table")
@@ -1262,7 +1499,8 @@ function L.deleteAll()
   end
   if L.dock then pcall(L.dock.delete, L.dock) end
   L.sections, L.classic, L.dock, L.mode = {}, {}, nil, nil
-  L.weights, L._weightsDirty, L._grab, L._docked = nil, nil, nil, nil
+  L.weights, L.widths, L._weightsDirty, L._grab = nil, nil, nil, nil
+  L._rows, L._places = nil, nil
   if L._refreshTimer then
     killTimer(L._refreshTimer)
     L._refreshTimer = nil

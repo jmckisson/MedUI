@@ -63,12 +63,13 @@ Health, mana, movement and breath gauges, with your active buffs and debuffs as 
 Each icon shows the time left as a bar and in its tooltip. Click a buff to recast it.
 
 ### Docked layout (Mudlet 5.0+)
-The map, chat, MultiPlay and gauge windows stack in one dock on the right.
+The map, chat, MultiPlay and gauge windows sit in one dock on the right, in rows: each row holds one window, or several side by side.
 
-- Drag the line between two windows to share the height differently, and the dock's left edge to change its width.
-- Drag a window by its title to move it up or down the dock, or use **Move up** / **Move down** in its right-click menu.
+- Drag the line between two rows to share the height differently, the line between two windows side by side to share the width, and the dock's left edge to change its width.
+- Drag a window by its title to move it around the dock: drop it on the left or right side of another window to put it beside that one, or anywhere else to give it a row of its own there.
+- Its right-click menu does the same: **Move up** / **Move down**, **Move left** / **Move right**, and **Join the row above**.
 - Drag a window out of the dock to float it; **Back to the dock** in its right-click menu, or `medui redock`, puts it back.
-- `medui dock reset` restores the default width, heights and order.
+- `medui dock reset` restores the default width and sizes, with each window on a row of its own.
 - `medui dock off` switches to the classic layout, where each window floats on its own, and `medui dock` turns the dock back on.
 
 ### Companion Bar
