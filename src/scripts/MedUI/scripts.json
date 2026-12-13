@@ -1,10 +1,5 @@
 [
        {
-              "name": "HelpFile",
-              "isActive": "no",
-              "isFolder": "no"
-       },
-       {
               "name": "Main",
               "isActive": "yes",
               "isFolder": "no"
