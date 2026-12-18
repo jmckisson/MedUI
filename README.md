@@ -12,6 +12,7 @@ MedUI is a Mudlet package for the Medievia MUD that gives you a modern layout: t
 - **SpellUp**: `spellup` casts the spells on your list that you don't have. Set the list with `spellup add`, `spellup remove` and `spellup show`.
 - **Buff icons sorted by time left**: the ones about to run out are on the right.
 - **Offline characters in MultiPlay** are grayed out when their profile disconnects, closes or turns MultiPlay off. Hide them with `medui hideOffline`.
+- **`-cle <cmd>` sends to your clerics**, instead of `-c <cmd>`, so `-c create water` now has all your other characters cast it.
 
 ### 2.1.0
 
@@ -83,7 +84,7 @@ For playing several characters in separate Mudlet profiles at once. A MultiPlay 
 |---|---|
 | `+<cmd>` | every profile, this one included |
 | `-<cmd>` | every other profile |
-| `-<w\|m\|t\|c> <cmd>` | one class: warrior, mage, thief or cleric |
+| `-<w\|m\|t\|cle> <cmd>` | one class: warrior, mage, thief or cleric |
 | `#<group> <cmd>` | a MultiPlay group (`#+g <group>` makes one, `#+a <group> <name>` adds to it, `#?` lists them) |
 
 Turn MultiPlay on with `medui mp`.

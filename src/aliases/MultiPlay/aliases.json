@@ -9,7 +9,7 @@
        {
               "name": "TellClass",
               "isActive": "yes",
-              "regex": "^\\-(w|m|t|c) (.*)$",
+              "regex": "^\\-(w|m|t|cle) (.*)$",
               "script": "",
               "isFolder": "no"
        },

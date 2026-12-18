@@ -134,8 +134,12 @@ function MultiPlay.tellClass(class, command)
         classStr = "Mage"
     elseif class == "t" then
         classStr = "Thief"
-    else
+    elseif class == "cle" then
+        -- not "c": that is the game's cast, so "-c create water" goes to
+        -- everyone else as a command (tellOthers)
         classStr = "Cleric"
+    else
+        return
     end
     echo(MultiPlay.myPlayerName .. " > " .. classStr .. " >> " .. command .. "\n")
     raiseGlobalEvent("MPTellClass", classStr, command)

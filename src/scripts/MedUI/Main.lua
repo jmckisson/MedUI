@@ -1411,7 +1411,7 @@ function MedUI.help()
     {"MultiPlay (between Mudlet profiles)", {
       {"+<cmd>",                    "Send <cmd> to all profiles (including self)"},
       {"-<cmd>",                    "Send <cmd> to all other profiles"},
-      {"-<w|m|t|c> <cmd>",          "Send to one class (warrior/mage/thief/cleric)"},
+      {"-<w|m|t|cle> <cmd>",        "Send to one class (warrior/mage/thief/cleric)"},
       {"#<group> <cmd>",            "Send <cmd> to a MultiPlay group"},
       {"#+g <group>",               "Create a MultiPlay group"},
       {"#+a <group> <player>",      "Add a player to a MultiPlay group"},
