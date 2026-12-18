@@ -1423,7 +1423,6 @@ function MedUI.help()
       {"Ctrl+Arrows, or Keypad",    "Ethereal movement (c eth n/s/e/w)"},
       {"Ctrl+Home/End, or Keypad",  "Ethereal up / down"},
       {"Clear, Keypad 5",           "scan"},
-      {"F3",                        "c s me"},
     }},
   }
 

@@ -102,13 +102,5 @@
               "script": "",
               "keys": "ctrl+keypad+end",
               "isFolder": "no"
-       },
-       {
-              "name": "SancMe",
-              "isActive": "yes",
-              "command": "c s me",
-              "script": "",
-              "keys": "F3",
-              "isFolder": "no"
        }
 ]
