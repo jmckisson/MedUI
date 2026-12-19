@@ -1016,7 +1016,7 @@ local INFO_W = 640
 local INFO_PAD = 24
 local CARD_H = 64
 local CARD_GAP = 8
-local REPOSITORY = "https://mudlet.github.io/mudlet-package-repository/packages"
+local REPOSITORY = "https://github.com/Mudlet/mudlet-package-repository/raw/refs/heads/main/packages"
 
 Dialog.about = {
   lines = {
