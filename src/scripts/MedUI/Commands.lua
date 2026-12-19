@@ -101,7 +101,7 @@ local entries = {
     tooltip = "What Medievia is, with links to its website and Discord (same as 'medui about')",
     run = function() MedUI.OptionsDialog.openInfo("about") end},
   {key = "packages", name = "Other Medievia Packages…",
-    tooltip = "Install our other Medievia packages: MMChat, MedDummyMeter and MedTrade (same as 'medui packages')",
+    tooltip = "Install our other Medievia packages: MMChat, MedDummyMeter, MedTrade and MedFaeOrbs (same as 'medui packages')",
     run = function() MedUI.OptionsDialog.openInfo("packages") end},
   {key = "help", name = "Help",
     tooltip = "Show the MedUI options and every MedUI alias (same as 'medui help')",

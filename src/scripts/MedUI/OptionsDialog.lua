@@ -897,7 +897,7 @@ local function buildFooter(parent, y)
     "What Medievia is, with links to its website and Discord", false,
     "MedUI.OptionsDialog.openInfo", "about")
   makeButton(parent, "MedUIOptPackagesBtn", x0 + w + gap, y, w, FOOTER_HEIGHT, "Other Medievia Packages",
-    "Install our other Medievia packages: MMChat, MedDummyMeter and MedTrade", false,
+    "Install our other Medievia packages: MMChat, MedDummyMeter, MedTrade and MedFaeOrbs", false,
     "MedUI.OptionsDialog.openInfo", "packages")
 end
 
@@ -1046,6 +1046,10 @@ Dialog.packages = {
   {name = "MedTrade", lines = {
     "Values the goods at a trade post and works out",
     "the most profitable freight to haul.",
+  }},
+  {name = "MedFaeOrbs", lines = {
+    "Casts the fae orb spells from buttons, with the right",
+    "numbers for the new moon and the solar eclipse.",
   }},
 }
 

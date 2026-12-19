@@ -13,6 +13,8 @@ MedUI is a Mudlet package for the Medievia MUD that gives you a modern layout: t
 - **Buff icons sorted by time left**: the ones about to run out are on the right.
 - **Offline characters in MultiPlay** are grayed out when their profile disconnects, closes or turns MultiPlay off. Hide them with `medui hideOffline`.
 - **`-cle <cmd>` sends to your clerics**, instead of `-c <cmd>`, so `-c create water` now has all your other characters cast it.
+- **MedFaeOrbs** can be installed from Other Medievia Packages (`medui packages`). It casts the fae orb spells with the right numbers.
+- **Fixed the Install buttons** in Other Medievia Packages, which could fail with a 404 error.
 
 ### 2.1.0
 

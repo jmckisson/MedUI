@@ -672,7 +672,7 @@ MedUI.optionsList = {
     helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui autotheme<white>' to toggle"},
   -- Applied by MedUI.CompanionBar.refresh() at the end of reconfigure()
   {key = "companionBar",     label = "Companion Bar",          type = "toggle", section = "layout", cmd = "companions",
-    tooltip = "A small bar at the top of the screen with an icon for each installed companion package (MedDummyMeter, MedTrade): click one to open or close its window. Drag it left or right; the arrow collapses it.",
+    tooltip = "A small bar at the top of the screen with an icon for each installed companion package (MedDummyMeter, MedTrade, MedFaeOrbs): click one to open or close its window. Drag it left or right; the arrow collapses it.",
     helpKey = "<white>'<yellow>medui %d<white>' or '<yellow>medui companions<white>' to toggle, '<yellow>medui companions reset<white>' to center it"},
 }
 
