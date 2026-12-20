@@ -239,6 +239,16 @@ end
 -- theme. Matches the trailing `qproperty-alignment` that the AdjContainer
 -- constructor appends so re-applying preserves header alignment.
 function MedUI.themedAdjLabelStyle()
+  -- The dock is on screen, empty, from script load until the profile has
+  -- loaded. Black until then: the theme isn't known yet, and the bare dock
+  -- would be one big block of the default color. reconfigure() applies the
+  -- theme right after the options are loaded.
+  if not MedUI._optionsLoaded then
+    return [[
+    background-color: black;
+    border: 1px solid black;
+    padding: 1px; qproperty-alignment: 'AlignLeft | AlignTop';]]
+  end
   local t = MedUI.getTheme()
   return string.format([[
     background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
