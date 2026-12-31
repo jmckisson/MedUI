@@ -258,7 +258,8 @@ function MultiPlay.applyAfflictionAdd()
     local key = buffKeyForName(added.name)
     if not key then return false end
 
-    local ticks = normalizeBuffTicks(added.ticks)
+    -- on, whatever the ticks: a permanent one has -1 or "From Equipment"
+    local ticks = ticksFromListEntry(added.ticks)
     if MultiPlay.myBuffs[key] == ticks then return false end
     MultiPlay.myBuffs[key] = ticks
     return true

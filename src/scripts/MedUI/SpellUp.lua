@@ -153,6 +153,9 @@ end
 ---------------------------------------------------------------------------------
 
 S.queue = S.queue or {}
+-- spells that wore off during the run and went back in the queue: once each,
+-- or two spells that end each other would be cast for ever
+S.requeued = S.requeued or {}
 S.triggers = S.triggers or {}
 
 local function killTriggers()
@@ -180,6 +183,7 @@ function S.finish(msg)
   S.running = false
   S.current = nil
   S.queue = {}
+  S.requeued = {}
   if msg then say(msg) end
 end
 
@@ -203,7 +207,16 @@ end
 local function castNext()
   S.current = table.remove(S.queue, 1)
   if not S.current then
-    S.finish("<green>done spelling up!")
+    -- one that wore off again after its second cast
+    local lost = {}
+    for _, s in ipairs(spells()) do
+      if S.requeued[s] and not S.has[s] then lost[#lost + 1] = pretty(s) end
+    end
+    if #lost > 0 then
+      S.finish(string.format("done, but <yellow>%s<DeepSkyBlue> wore off again.", table.concat(lost, ", ")))
+    else
+      S.finish("<green>done spelling up!")
+    end
     return
   end
   castCurrent()
@@ -309,8 +322,10 @@ function S.onAfflictionRemove()
   local name = removed:lower()
   S.has[name] = nil
   if not S.running then return end
-  -- one of yours wore off during the run: it goes on the end of it
-  if table.contains(spells(), name) and S.current ~= name and not table.contains(S.queue, name) then
+  -- one of yours wore off during the run: it goes on the end of it, once
+  if table.contains(spells(), name) and S.current ~= name and not table.contains(S.queue, name)
+      and not S.requeued[name] then
+    S.requeued[name] = true
     table.insert(S.queue, name)
   end
 end
@@ -331,6 +346,8 @@ function S.onAfflictionsList()
   for i = #S.queue, 1, -1 do
     if hasSpell(S.queue[i]) then table.remove(S.queue, i) end
   end
+  -- the one being cast was up already: the game may not add it again
+  if S.current and hasSpell(S.current) then castNext() end
 end
 
 -- A new connection: what you had is forgotten until the next whole list
