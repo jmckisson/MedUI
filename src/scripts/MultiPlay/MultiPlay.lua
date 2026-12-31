@@ -332,7 +332,7 @@ function MultiPlay.applyBuffFlagsToPlayer(player, sanc, ice, fire)
 end
 
 function MultiPlay.sendMyBuffs()
-    if not connected() then return end
+    if not (multiPlayOn() and connected()) then return end
     local name = MultiPlay.myPlayerName
     if gmcp and gmcp.Char and gmcp.Char.Info and gmcp.Char.Info.name then
         name = gmcp.Char.Info.name
@@ -490,7 +490,7 @@ end
 function MultiPlay.sendMyInfo()
     MultiPlay.withGmcp(function()
         -- checked here, as withGmcp may run this half a second later
-        if not connected() then return end
+        if not (multiPlayOn() and connected()) then return end
         local info = MultiPlay.getSelfInfo()
         if not info or not info.hp then
             return
@@ -539,6 +539,8 @@ function MultiPlay.enableModule()
     raiseEvent("MultiPlayConsoleUpdate")
 
     tempTimer(3, function()
+        -- turned off again since: the others have been told we're offline
+        if not multiPlayOn() then return end
         sendGMCP("Char.Vitals.Get")
         MultiPlay.requestInfo()
         -- Tell the others we're back now rather than on the next vitals

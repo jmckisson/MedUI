@@ -1162,6 +1162,18 @@ local function expiry(v)
 end
 G.buffExpiry = expiry
 
+--- Whether an affect the game reports now with `ticks` (see G.setTicks)
+-- lasts longer than the one an icon shows: one that doesn't run out over
+-- any other, and any known time over an unknown one
+function G.outlasts(v, ticks)
+  if v.permanent then return false end
+  if type(ticks) == "string" then return true end
+  if type(ticks) ~= "number" then return false end
+  if ticks < 0 then return true end
+  local ends = expiry(v)
+  return not ends or expiry({ticks = ticks, ticksAt = getEpoch()}) >= ends
+end
+
 -- Seconds left (never below 0), whether exact, and whether the affect is
 -- well past its time (counting stopped: a social zone, a donation token)
 local function timeLeft(v)
@@ -1337,14 +1349,19 @@ end
 
 -- A time a buff seemed to wear off on its own. A cure or a dispel in a
 -- buff's last tick looks the same, so the clock is set only by one that
--- agrees with the last such time, or with the clock as it stands. The
+-- agrees with the last such time, a tick or more before it (two buffs
+-- dispelled together agree too), or with the clock as it stands. The
 -- game's loop runs a shade slow (it never makes up lost time), so the
 -- span since the first of them (ten ticks or more) also measures how long
 -- its tick really is.
 local function tickSeen(t)
   local prev = G._tickSeen
   G._tickSeen = t
-  local onClock = (G.tickAt and tickApart(t, G.tickAt)) or (prev and tickApart(t, prev))
+  local onClock = G.tickAt and tickApart(t, G.tickAt)
+  if not onClock and prev then
+    local agrees, k = tickApart(t, prev)
+    onClock = agrees and k >= 1
+  end
   if not onClock then return end
   G.tickAt = t
   local base = G._tickBase

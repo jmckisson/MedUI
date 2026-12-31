@@ -613,6 +613,20 @@ local function trimDock(dock)
   applyDockPads(dock)
 end
 
+-- The frame style a dock container is built with. The dock is on screen,
+-- empty, from script load until the profile has loaded. Black until then: the
+-- theme isn't known yet, and the bare dock would be one big block of the
+-- default color. reconfigure() applies the theme to every container here right
+-- after the options are loaded. (Not in MedUI.themedAdjLabelStyle: companion
+-- packages use that too, and only re-apply it when the accent changes.)
+local function frameStyle()
+  if MedUI._optionsLoaded then return MedUI.themedAdjLabelStyle() end
+  return [[
+    background-color: black;
+    border: 1px solid black;
+    padding: 1px; qproperty-alignment: 'AlignLeft | AlignTop';]]
+end
+
 function L.ensureDock()
   if L.dock then return L.dock end
   local width = dockWidth()
@@ -622,7 +636,7 @@ function L.ensureDock()
     width = width, height = "100%",
     attached = "right",
     titleText = "",
-    adjLabelstyle = MedUI.themedAdjLabelStyle(),
+    adjLabelstyle = frameStyle(),
     -- the dock's state is derived every refresh and its width is kept in
     -- MedUI's options, so there is nothing else worth restoring - and a
     -- restored hidden/detached dock is hard to bring back
@@ -734,7 +748,7 @@ function L.ensureSection(key)
     x = 0, y = 0, width = "100%", height = "30%",
     dragOut = true,
     titleText = def.title,
-    adjLabelstyle = MedUI.themedAdjLabelStyle(),
+    adjLabelstyle = frameStyle(),
     -- loaded by hand below; saved on exit and on every drop
     autoLoad = false,
     autoSave = true,

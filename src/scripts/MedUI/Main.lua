@@ -239,16 +239,6 @@ end
 -- theme. Matches the trailing `qproperty-alignment` that the AdjContainer
 -- constructor appends so re-applying preserves header alignment.
 function MedUI.themedAdjLabelStyle()
-  -- The dock is on screen, empty, from script load until the profile has
-  -- loaded. Black until then: the theme isn't known yet, and the bare dock
-  -- would be one big block of the default color. reconfigure() applies the
-  -- theme right after the options are loaded.
-  if not MedUI._optionsLoaded then
-    return [[
-    background-color: black;
-    border: 1px solid black;
-    padding: 1px; qproperty-alignment: 'AlignLeft | AlignTop';]]
-  end
   local t = MedUI.getTheme()
   return string.format([[
     background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
@@ -1106,9 +1096,11 @@ function MedUI.updateAfflictionAdd()
   local G = MedUI.Gauges
   -- a second affect of a buff already shown (Bless brings two), or the buff
   -- recast: only its time left changes. One coming back while it fades
-  -- out is gained again.
+  -- out is gained again. The longest-lasting affect counts, as for a whole
+  -- list: a shorter one, or a timed one on a buff that equipment keeps up,
+  -- changes nothing.
   if v.active and not v.fading then
-    if G and G.setTicks then
+    if G and G.setTicks and G.outlasts(v, added.ticks) then
       G.setTicks(v, added.ticks)
       G.refreshTimeLeft()
       -- with its time back it sorts further left
