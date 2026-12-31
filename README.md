@@ -14,12 +14,6 @@ MedUI is a Mudlet package for the Medievia MUD that gives you a modern layout: t
 - **Offline characters in MultiPlay** are grayed out when their profile disconnects, closes or turns MultiPlay off. Hide them with `medui hideOffline`.
 - **`-cle <cmd>` sends to your clerics**, instead of `-c <cmd>`, so `-c create water` now has all your other characters cast it.
 - **MedFaeOrbs** can be installed from Other Medievia Packages (`medui packages`). It casts the fae orb spells with the right numbers.
-- **Fixed the Install buttons** in Other Medievia Packages, which could fail with a 404 error.
-- **Fixed `chatList` and `setGroup`**, and a chat command your Mudlet doesn't support now says so instead of showing an error.
-- **Fixed text from servers that use UTF-8**: MedUI no longer switches the connection back to the Medievia encoding.
-- **No more block of color** where the dock goes while a profile loads.
-- **Removed the F3 key**, which cast sanctuary on yourself.
-- **Removed `startServer`, `stopServer` and `chatPeek`**: Mudlet's built-in chat doesn't support them.
 
 ### 2.1.0
 
